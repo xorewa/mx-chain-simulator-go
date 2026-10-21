@@ -192,3 +192,17 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	lukechampine.com/blake3 v1.4.1 // indirect
 )
+
+replace github.com/multiversx/mx-chain-go => github.com/xorewa/mx-chain-go v0.0.0-20261104070344-9e22a9f8a362
+
+replace github.com/multiversx/mx-chain-vm-go => github.com/multiversx/mx-chain-vm-go v1.5.51
+
+replace github.com/gogo/protobuf => github.com/multiversx/protobuf v1.3.2
+
+replace github.com/ipfs/go-log/v2 => github.com/sstanculeanu/go-log/v2 v2.0.0-20260714113044-ce58d5968237
+
+replace github.com/gin-contrib/sse => github.com/gin-contrib/sse v1.1.0
+
+replace github.com/go-playground/validator/v10 => github.com/go-playground/validator/v10 v10.30.1
+
+replace go.mongodb.org/mongo-driver/v2 => go.mongodb.org/mongo-driver/v2 v2.5.0
