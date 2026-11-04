@@ -114,7 +114,7 @@ require (
 	github.com/multiversx/mx-chain-crypto-go v1.3.3 // indirect
 	github.com/multiversx/mx-chain-es-indexer-go v1.10.3 // indirect
 	github.com/multiversx/mx-chain-scenario-go v1.8.0 // indirect
-	github.com/multiversx/mx-chain-vm-common-go v1.7.2 // indirect
+	github.com/multiversx/mx-chain-vm-common-go v1.7.3 // indirect
 	github.com/multiversx/mx-chain-vm-go v1.6.1-0.20260713104624-30365d1f62e0 // indirect
 	github.com/multiversx/mx-chain-vm-v1_2-go v1.2.70 // indirect
 	github.com/multiversx/mx-chain-vm-v1_3-go v1.3.71 // indirect
@@ -195,7 +195,7 @@ require (
 
 replace github.com/multiversx/mx-chain-go => github.com/xorewa/mx-chain-go v0.0.0-20261104070344-9e22a9f8a362
 
-replace github.com/multiversx/mx-chain-vm-go => github.com/multiversx/mx-chain-vm-go v1.5.51
+replace github.com/multiversx/mx-chain-vm-go => github.com/multiversx/mx-chain-vm-go v1.5.52
 
 replace github.com/gogo/protobuf => github.com/multiversx/protobuf v1.3.2
 
