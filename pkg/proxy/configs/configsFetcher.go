@@ -83,7 +83,7 @@ func (f *fetcher) fetchConfigFolder(repo string, version string, pathWhereToSave
 	}
 
 	pathToRepoConfigs := path.Join(pathToRepo, "cmd", app, "config")
-	err = copyFolderWithAllFiles(pathToRepoConfigs, pathWhereToSaveConfig)
+	err = publishConfigFolder(pathToRepoConfigs, pathWhereToSaveConfig)
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func (f *fetcher) fetchEffectiveConfigs(info *debug.BuildInfo, repo, target, app
 			effective = dep.Replace
 		}
 		if filepath.IsAbs(effective.Path) && (effective.Version == "" || effective.Version == "(devel)") {
-			return copyFolderWithAllFiles(filepath.Join(effective.Path, "cmd", app, "config"), target)
+			return publishConfigFolder(filepath.Join(effective.Path, "cmd", app, "config"), target)
 		}
 		if !semver.IsValid(effective.Version) {
 			return fmt.Errorf("unresolved configuration source for %s", modulePath)
@@ -142,4 +142,36 @@ func folderExists(folderPath string) (bool, error) {
 		return false, fmt.Errorf("configuration path is not a directory: %s", folderPath)
 	}
 	return true, nil
+}
+
+// Publish only a complete copy. A failed copy must not leave a directory that
+// FetchNodeConfigs/FetchProxyConfigs would subsequently accept as existing.
+func publishConfigFolder(source, target string) (resultErr error) {
+	parent := filepath.Dir(target)
+	if err := os.MkdirAll(parent, 0755); err != nil {
+		return err
+	}
+	staging, err := os.MkdirTemp(parent, ".mx-chain-configs-*")
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(staging)) }()
+	if err = copyFolderWithAllFiles(source, staging); err != nil {
+		return err
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if err = os.Chmod(staging, info.Mode().Perm()); err != nil {
+		return err
+	}
+	// Preserve a directory supplied or published while this copy was prepared.
+	if _, err = os.Lstat(target); err == nil {
+		return fmt.Errorf("configuration target already exists: %s", target)
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
+	return os.Rename(staging, target)
 }

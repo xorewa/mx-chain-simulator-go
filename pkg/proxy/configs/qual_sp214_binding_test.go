@@ -238,3 +238,79 @@ func TestQualSP214RejectsNonDirectoryConfigTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestQualSP214FailedCopyDoesNotPublishPartialConfiguration(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		t.Run(fmt.Sprintf("local_%t", local), func(t *testing.T) {
+			source := t.TempDir()
+			cfg := filepath.Join(source, "cmd", "node", "config")
+			require.NoError(t, os.MkdirAll(cfg, 0700))
+			require.NoError(t, os.WriteFile(filepath.Join(cfg, "a-config.toml"), []byte("selected configuration"), 0600))
+			require.NoError(t, os.Symlink(filepath.Join(source, "missing"), filepath.Join(cfg, "z-broken")))
+			targetRoot := t.TempDir()
+			marker := filepath.Join(targetRoot, "unrelated")
+			require.NoError(t, os.WriteFile(marker, []byte("preserve"), 0600))
+			target := filepath.Join(targetRoot, "configs")
+			clones := 0
+			f, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{
+				CloneCalled: func(_ string, dir string) error {
+					clones++
+					return copyFolderWithAllFiles(source, dir)
+				},
+			})
+			require.NoError(t, err)
+			dep := &debug.Module{Path: "github.com/multiversx/mx-chain-go", Version: "v2.1.9"}
+			if local {
+				dep.Replace = &debug.Module{Path: source}
+			}
+			info := &debug.BuildInfo{Deps: []*debug.Module{dep}}
+			// For a remote checkout the failing link must survive clone, as real git
+			// does; the stub's checkout prepares the same failing configuration.
+			if !local {
+				f.gitFetcher = &testscommon.GitFetcherStub{CloneCalled: func(_ string, dir string) error {
+					clones++
+					dest := filepath.Join(dir, "cmd", "node", "config")
+					if err := os.MkdirAll(dest, 0700); err != nil {
+						return err
+					}
+					if err := os.WriteFile(filepath.Join(dest, "a-config.toml"), []byte("selected configuration"), 0600); err != nil {
+						return err
+					}
+					if _, err := os.Lstat(filepath.Join(cfg, "z-broken")); err == nil {
+						return os.Symlink(filepath.Join(source, "missing"), filepath.Join(dest, "z-broken"))
+					}
+					return nil
+				}}
+			}
+			require.Error(t, f.FetchNodeConfigs(info, target))
+			_, err = os.Stat(target)
+			require.True(t, os.IsNotExist(err), "failed copy must not become an apparently usable config directory")
+			entries, err := os.ReadDir(targetRoot)
+			require.NoError(t, err)
+			require.Len(t, entries, 1, "failed staging must release only its own scratch")
+			require.NoError(t, os.Remove(filepath.Join(cfg, "z-broken")))
+			require.NoError(t, f.FetchNodeConfigs(info, target))
+			raw, err := os.ReadFile(filepath.Join(target, "a-config.toml"))
+			require.NoError(t, err)
+			require.Equal(t, "selected configuration", string(raw))
+			sourceInfo, err := os.Stat(cfg)
+			require.NoError(t, err)
+			targetInfo, err := os.Stat(target)
+			require.NoError(t, err)
+			require.Equal(t, sourceInfo.Mode().Perm(), targetInfo.Mode().Perm())
+			require.NoError(t, os.WriteFile(filepath.Join(target, "caller-customization"), []byte("retained"), 0600))
+			require.NoError(t, f.FetchNodeConfigs(nil, target))
+			raw, err = os.ReadFile(filepath.Join(target, "caller-customization"))
+			require.NoError(t, err)
+			require.Equal(t, "retained", string(raw))
+			raw, err = os.ReadFile(marker)
+			require.NoError(t, err)
+			require.Equal(t, "preserve", string(raw))
+			if local {
+				require.Zero(t, clones)
+			} else {
+				require.Equal(t, 2, clones)
+			}
+		})
+	}
+}
