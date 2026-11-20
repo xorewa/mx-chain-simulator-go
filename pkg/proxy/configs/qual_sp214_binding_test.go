@@ -1,6 +1,7 @@
 package configs
 
 import (
+	"errors"
 	"github.com/multiversx/mx-chain-core-go/core"
 	nodeConfig "github.com/multiversx/mx-chain-go/config"
 	nativeConfigs "github.com/multiversx/mx-chain-go/node/chainSimulator/configs"
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/multiversx/mx-chain-go/common"
@@ -103,4 +105,103 @@ func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
 	require.False(t, output.Configs.GeneralConfig.GeneralSettings.StartInEpochEnabled)
 	require.NotEmpty(t, output.GasScheduleFilename)
 	t.Logf("native_factory=%s vm=%+v gas=%s", codeFile, output.Configs.GeneralConfig.VirtualMachine, output.GasScheduleFilename)
+}
+
+func TestQualSP214FetchDoesNotDeleteAnotherCheckout(t *testing.T) {
+	scratch := t.TempDir()
+	t.Setenv("TMPDIR", scratch)
+	existing := filepath.Join(scratch, "repo")
+	require.NoError(t, os.MkdirAll(existing, 0700))
+	marker := filepath.Join(existing, "unrelated-source")
+	require.NoError(t, os.WriteFile(marker, []byte("preserve"), 0600))
+	var checkout string
+	fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(_ string, dir string) error {
+		checkout = dir
+		cfg := filepath.Join(dir, "cmd", "node", "config")
+		require.NoError(t, os.MkdirAll(cfg, 0700))
+		return os.WriteFile(filepath.Join(cfg, "config.toml"), []byte("[Hasher]\nType=\"blake2b\"\n"), 0600)
+	}})
+	require.NoError(t, err)
+	info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Version: "v2.1.9"}}}
+	require.NoError(t, fetcher.FetchNodeConfigs(info, filepath.Join(t.TempDir(), "configs")))
+	retained, err := os.ReadFile(marker)
+	require.NoError(t, err, "fetch may remove only its own temporary checkout")
+	require.Equal(t, []byte("preserve"), retained)
+	require.NotEqual(t, existing, checkout)
+	_, err = os.Stat(checkout)
+	require.True(t, os.IsNotExist(err), "owned scratch checkout must be released")
+}
+
+func TestQualSP214FailedFetchReleasesOnlyOwnedCheckout(t *testing.T) {
+	for _, stage := range []string{"clone", "checkout", "copy"} {
+		t.Run(stage, func(t *testing.T) {
+			var checkout string
+			fault := errors.New("synthetic fetch refusal")
+			fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{
+				CloneCalled: func(_ string, dir string) error {
+					checkout = dir
+					if stage == "clone" {
+						return fault
+					}
+					return nil
+				},
+				CheckoutCalled: func(string, string) error {
+					if stage == "checkout" {
+						return fault
+					}
+					return nil
+				},
+			})
+			require.NoError(t, err)
+			info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Version: "v2.1.9"}}}
+			err = fetcher.FetchNodeConfigs(info, filepath.Join(t.TempDir(), "configs"))
+			require.Error(t, err)
+			if stage != "copy" {
+				require.ErrorIs(t, err, fault)
+			}
+			require.NotEmpty(t, checkout)
+			_, err = os.Stat(checkout)
+			require.True(t, os.IsNotExist(err), "failed fetch retains no temporary checkout")
+		})
+	}
+}
+
+func TestQualSP214ConcurrentFetchesKeepTheirSelectedConfigs(t *testing.T) {
+	var clones sync.WaitGroup
+	clones.Add(2)
+	fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{
+		CloneCalled: func(_ string, dir string) error {
+			err := os.MkdirAll(filepath.Join(dir, "cmd", "node", "config"), 0700)
+			clones.Done()
+			clones.Wait()
+			return err
+		},
+		CheckoutCalled: func(dir, revision string) error {
+			return os.WriteFile(filepath.Join(dir, "cmd", "node", "config", "selected"), []byte(revision), 0600)
+		},
+	})
+	require.NoError(t, err)
+	root := t.TempDir()
+	var workers sync.WaitGroup
+	workers.Add(2)
+	for _, revision := range []string{"v2.1.8", "v2.1.9"} {
+		go func(revision string) {
+			defer workers.Done()
+			info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Version: revision}}}
+			target := filepath.Join(root, revision)
+			if err := fetcher.FetchNodeConfigs(info, target); err != nil {
+				t.Error(err)
+				return
+			}
+			actual, err := os.ReadFile(filepath.Join(target, "selected"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if string(actual) != revision {
+				t.Errorf("selected %s loaded %s", revision, actual)
+			}
+		}(revision)
+	}
+	workers.Wait()
 }

@@ -99,7 +99,7 @@ func TestConfigsFetcher(t *testing.T) {
 		dir := path.Join(t.TempDir(), "shouldWorkTest")
 		cf, _ := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{
 			CloneCalled: func(r, d string) error {
-				err := os.MkdirAll(path.Join(os.TempDir(), "repo/cmd/proxy/config"), os.ModePerm)
+				err := os.MkdirAll(path.Join(d, "cmd/proxy/config"), os.ModePerm)
 				require.NoError(t, err)
 
 				return nil
@@ -142,7 +142,7 @@ func TestConfigsFetcher(t *testing.T) {
 		dir := path.Join(t.TempDir(), "shouldWorkTest")
 		cf, _ := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{
 			CloneCalled: func(r, d string) error {
-				err := os.MkdirAll(path.Join(os.TempDir(), "repo/cmd/node/config"), os.ModePerm)
+				err := os.MkdirAll(path.Join(d, "cmd/node/config"), os.ModePerm)
 				require.NoError(t, err)
 
 				return nil

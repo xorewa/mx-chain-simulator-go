@@ -1,6 +1,7 @@
 package configs
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -61,9 +62,17 @@ func (f *fetcher) FetchNodeConfigs(info *debug.BuildInfo, pathWhereToPutConfigs 
 	return f.fetchEffectiveConfigs(info, f.mxChainNodeRepo, pathWhereToPutConfigs, appNode)
 }
 
-func (f *fetcher) fetchConfigFolder(repo string, version string, pathWhereToSaveConfig string, app string) error {
-	pathToRepo := path.Join(os.TempDir(), "repo")
-	err := f.gitFetcher.Clone(repo, pathToRepo)
+func (f *fetcher) fetchConfigFolder(repo string, version string, pathWhereToSaveConfig string, app string) (resultErr error) {
+	pathToRepo, err := os.MkdirTemp("", "mx-chain-configs-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cleanupErr := os.RemoveAll(pathToRepo); cleanupErr != nil {
+			resultErr = errors.Join(resultErr, cleanupErr)
+		}
+	}()
+	err = f.gitFetcher.Clone(repo, pathToRepo)
 	if err != nil {
 		return err
 	}
@@ -79,7 +88,7 @@ func (f *fetcher) fetchConfigFolder(repo string, version string, pathWhereToSave
 		return err
 	}
 
-	return os.RemoveAll(pathToRepo)
+	return nil
 }
 
 // The runtime configuration source follows Go's effective compiled module,
