@@ -78,10 +78,9 @@ func TestQualSP214MissingCompiledDependencyDeniesFetch(t *testing.T) {
 // Opt-in source-bound smoke: native config assembly only, without a node,
 // service, transaction, finality or restart claim. The caller pins this input.
 func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
-	source := os.Getenv("SP214_NODE_SOURCE")
-	if source == "" {
-		t.Skip("requires explicitly selected node source")
-	}
+	inputs, admissionErr := qualSP214AdmitCaseInputs()
+	require.NoError(t, admissionErr)
+	source := inputs.node
 	source, err := filepath.Abs(source)
 	require.NoError(t, err)
 	codeFile, _ := runtime.FuncForPC(reflect.ValueOf(nativeConfigs.CreateChainSimulatorConfigs).Pointer()).FileLine(0)
@@ -91,6 +90,7 @@ func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
 	copied := filepath.Join(t.TempDir(), "configs")
 	info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Replace: &debug.Module{Path: source}}}}
 	require.NoError(t, fetcher.FetchNodeConfigs(info, copied))
+	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, copied))
 	original, err := common.LoadMainConfig(filepath.Join(source, "cmd", "node", "config", "config.toml"))
 	require.NoError(t, err)
 	output, err := nativeConfigs.CreateChainSimulatorConfigs(nativeConfigs.ArgsChainSimulatorConfigs{

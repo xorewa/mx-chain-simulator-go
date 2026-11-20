@@ -28,10 +28,9 @@ import (
 // Build and execute only the existing fetch-and-exit CLI branch. No simulator,
 // listener, block, transaction, signature bypass or live profile is exercised.
 func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
-	root, node := os.Getenv("SP214_SIMULATOR_SOURCE"), os.Getenv("SP214_NODE_SOURCE")
-	if root == "" || node == "" {
-		t.Skip("requires exact offline source/workspace inputs")
-	}
+	inputs, admissionErr := qualSP214AdmitCaseInputs()
+	require.NoError(t, admissionErr)
+	root, node := inputs.simulator, inputs.node
 	require.True(t, filepath.IsAbs(root))
 	require.True(t, filepath.IsAbs(node))
 	run := func(seconds time.Duration, dir string, env []string, name string, args ...string) []byte {
@@ -135,6 +134,22 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 		}
 	}
 	run(10, root, env, binary, "--config", cfgPath, "--node-override-config", overridePath, "--node-configs", target, "--proxy-configs", proxy, "--fetch-configs-and-close")
+	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, target))
+	// Legacy fetch-and-exit accepts caller-supplied existing directories, and
+	// skip-download deliberately does no fetching. Neither may admit a case:
+	// the mandatory pre-case gate must reject their substituted bodies first.
+	for _, skip := range []bool{false, true} {
+		bad := filepath.Join(t.TempDir(), "existing")
+		require.NoError(t, copyFolderWithAllFiles(target, bad))
+		require.NoError(t, os.WriteFile(filepath.Join(bad, "config.toml"), []byte("synthetic substituted existing configuration"), 0600))
+		args := []string{"--config", cfgPath, "--node-override-config", overridePath, "--node-configs", bad, "--proxy-configs", proxy, "--fetch-configs-and-close"}
+		if skip {
+			args = append(args, "--skip-configs-download")
+		}
+		run(10, root, env, binary, args...)
+		require.Error(t, qualSP214AdmitNodeConfigs(inputs, bad), "existing/skipped configuration must not enter a native case")
+	}
+
 	count := 0
 	sourceConfigs := filepath.Join(node, "cmd", "node", "config")
 	require.NoError(t, filepath.WalkDir(sourceConfigs, func(name string, d fs.DirEntry, walkErr error) error {

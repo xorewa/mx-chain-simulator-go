@@ -24,10 +24,11 @@ type qualSP214Module struct {
 // selection, fetch missing dependencies, start a simulator or accept a baseline.
 // It may run as a named-file test before a broken simulator graph can compile.
 func TestQualSP214SharedDependencyGraph(t *testing.T) {
-	simulatorWork := os.Getenv("SP214_SIMULATOR_WORKSPACE")
-	if simulatorWork == "" {
-		t.Skip("requires exact offline simulator and node workspaces")
+	_, admissionErr := qualSP214AdmitCaseInputs()
+	if admissionErr != nil {
+		t.Fatal(admissionErr)
 	}
+	simulatorWork := os.Getenv("SP214_SIMULATOR_WORKSPACE")
 	read := func(root, workspace string) map[string]qualSP214Module {
 		t.Helper()
 		if !filepath.IsAbs(root) || !filepath.IsAbs(workspace) {
@@ -141,8 +142,8 @@ func TestQualSP214SharedDependencyGraph(t *testing.T) {
 }
 
 func TestQualSP214SharedDependencyGraphRejectsWrongSource(t *testing.T) {
-	if os.Getenv("SP214_SIMULATOR_WORKSPACE") == "" {
-		t.Skip("requires exact offline source/workspace inputs")
+	if _, err := qualSP214AdmitCaseInputs(); err != nil {
+		t.Fatal(err)
 	}
 	executable, err := os.Executable()
 	if err != nil {

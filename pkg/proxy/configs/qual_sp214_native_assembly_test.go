@@ -34,16 +34,16 @@ import (
 // configuration builder alone. All identities/bounds are synthetic test inputs.
 // No HTTP/P2P service, broadcast transaction, DRWA admission or restart credit.
 func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
-	source := os.Getenv("SP214_NODE_SOURCE")
-	if source == "" {
-		t.Skip("requires explicitly selected offline native source")
-	}
+	inputs, admissionErr := qualSP214AdmitCaseInputs()
+	require.NoError(t, admissionErr)
+	source := inputs.node
 	require.True(t, filepath.IsAbs(source))
 	fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(string, string) error { t.Fatal("local factory test must not fetch"); return nil }})
 	require.NoError(t, err)
 	// Exercise the same effective-source copier before entering native assembly.
 	target := filepath.Join(t.TempDir(), "configs")
 	require.NoError(t, fetcher.FetchNodeConfigs(&debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Replace: &debug.Module{Path: source}}}}, target))
+	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, target))
 	args := nativeSimulator.ArgsChainSimulator{
 		TempDir: t.TempDir(), PathToInitialConfig: target, NumOfShards: 3, MinNodesPerShard: 1, MetaChainMinNodes: 1,
 		InitialRound: 7, RoundDurationInMillis: 6000, SupernovaRoundDurationInMillis: 600,
