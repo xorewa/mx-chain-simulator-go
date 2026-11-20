@@ -314,3 +314,57 @@ func TestQualSP214FailedCopyDoesNotPublishPartialConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestQualSP214TrailingTargetSeparators(t *testing.T) {
+	for _, suffix := range []string{string(filepath.Separator), string(filepath.Separator) + string(filepath.Separator), string(filepath.Separator) + "."} {
+		t.Run(fmt.Sprintf("suffix_%q", suffix), func(t *testing.T) {
+			source := t.TempDir()
+			cfg := filepath.Join(source, "cmd", "node", "config")
+			require.NoError(t, os.MkdirAll(cfg, 0751))
+			require.NoError(t, os.Chmod(cfg, 0751))
+			require.NoError(t, os.WriteFile(filepath.Join(cfg, "config.toml"), []byte("selected"), 0600))
+			target := filepath.Join(t.TempDir(), "config")
+			f, e := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(string, string) error { t.Fatal("local source must not fetch"); return nil }})
+			require.NoError(t, e)
+			info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Replace: &debug.Module{Path: source}}}}
+			require.NoError(t, f.FetchNodeConfigs(info, target+suffix))
+			raw, e := os.ReadFile(filepath.Join(target, "config.toml"))
+			require.NoError(t, e)
+			require.Equal(t, "selected", string(raw))
+			mode, e := os.Stat(target)
+			require.NoError(t, e)
+			require.Equal(t, os.FileMode(0751), mode.Mode().Perm())
+		})
+	}
+}
+
+func TestQualSP214RelativeReplacementRefusedEvenWhenPresent(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	cfg := filepath.Join(root, "relative-node", "cmd", "node", "config")
+	require.NoError(t, os.MkdirAll(cfg, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(cfg, "config.toml"), []byte("unbound relative source"), 0600))
+	f, e := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(string, string) error { t.Fatal("unresolved source must not fetch"); return nil }})
+	require.NoError(t, e)
+	target := filepath.Join(root, "target")
+	require.Error(t, f.FetchNodeConfigs(&debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Replace: &debug.Module{Path: "./relative-node"}}}}, target))
+	_, e = os.Stat(target)
+	require.True(t, os.IsNotExist(e))
+}
+
+func TestQualSP214PublishPreservesExistingEmptyDirectory(t *testing.T) {
+	source, target := t.TempDir(), t.TempDir()
+	require.NoError(t, os.Chmod(source, 0751))
+	require.NoError(t, os.Chmod(target, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(source, "config.toml"), []byte("do not overwrite"), 0600))
+	before, e := os.Stat(target)
+	require.NoError(t, e)
+	require.Error(t, publishConfigFolder(source, target))
+	after, e := os.Stat(target)
+	require.NoError(t, e)
+	require.True(t, os.SameFile(before, after))
+	require.Equal(t, os.FileMode(0700), after.Mode().Perm())
+	files, e := os.ReadDir(target)
+	require.NoError(t, e)
+	require.Empty(t, files)
+}

@@ -147,6 +147,7 @@ func folderExists(folderPath string) (bool, error) {
 // Publish only a complete copy. A failed copy must not leave a directory that
 // FetchNodeConfigs/FetchProxyConfigs would subsequently accept as existing.
 func publishConfigFolder(source, target string) (resultErr error) {
+	target = filepath.Clean(target)
 	parent := filepath.Dir(target)
 	if err := os.MkdirAll(parent, 0755); err != nil {
 		return err
@@ -166,12 +167,7 @@ func publishConfigFolder(source, target string) (resultErr error) {
 	if err = os.Chmod(staging, info.Mode().Perm()); err != nil {
 		return err
 	}
-	// Preserve a directory supplied or published while this copy was prepared.
-	if _, err = os.Lstat(target); err == nil {
-		return fmt.Errorf("configuration target already exists: %s", target)
-	}
-	if !os.IsNotExist(err) {
-		return err
-	}
+	// os.Rename already rejects an existing directory, including an empty one.
+	// Reuse that check rather than duplicating its target preflight.
 	return os.Rename(staging, target)
 }
