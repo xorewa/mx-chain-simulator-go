@@ -206,3 +206,13 @@ replace github.com/gin-contrib/sse => github.com/gin-contrib/sse v1.1.0
 replace github.com/go-playground/validator/v10 => github.com/go-playground/validator/v10 v10.30.1
 
 replace go.mongodb.org/mongo-driver/v2 => go.mongodb.org/mongo-driver/v2 v2.5.0
+
+replace github.com/bytedance/gopkg => github.com/bytedance/gopkg v0.1.3
+
+replace github.com/bytedance/sonic => github.com/bytedance/sonic v1.15.0
+
+replace github.com/bytedance/sonic/loader => github.com/bytedance/sonic/loader v0.5.0
+
+replace github.com/cloudwego/base64x => github.com/cloudwego/base64x v0.1.6
+
+replace github.com/goccy/go-json => github.com/goccy/go-json v0.10.5
