@@ -137,3 +137,24 @@ func TestQualSP214SharedDependencyGraph(t *testing.T) {
 		}
 	}
 }
+
+func TestQualSP214SharedDependencyGraphRejectsWrongSource(t *testing.T) {
+	if os.Getenv("SP214_SIMULATOR_WORKSPACE") == "" {
+		t.Skip("requires exact offline source/workspace inputs")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(executable, "-test.run=^TestQualSP214SharedDependencyGraph$", "-test.timeout=30s")
+	for _, value := range os.Environ() {
+		if !strings.HasPrefix(value, "SP214_NODE_COMMIT=") {
+			command.Env = append(command.Env, value)
+		}
+	}
+	command.Env = append(command.Env, "SP214_NODE_COMMIT="+strings.Repeat("0", 40))
+	raw, err := command.CombinedOutput()
+	if err == nil || !bytes.Contains(raw, []byte("source identity changed:")) {
+		t.Fatalf("wrong-source control must be rejected by the identity check: %v %s", err, raw)
+	}
+}
