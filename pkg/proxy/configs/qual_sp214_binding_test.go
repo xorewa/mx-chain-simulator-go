@@ -2,6 +2,7 @@ package configs
 
 import (
 	"errors"
+	"fmt"
 	"github.com/multiversx/mx-chain-core-go/core"
 	nodeConfig "github.com/multiversx/mx-chain-go/config"
 	nativeConfigs "github.com/multiversx/mx-chain-go/node/chainSimulator/configs"
@@ -204,4 +205,36 @@ func TestQualSP214ConcurrentFetchesKeepTheirSelectedConfigs(t *testing.T) {
 		}(revision)
 	}
 	workers.Wait()
+}
+
+func TestQualSP214RejectsNonDirectoryConfigTarget(t *testing.T) {
+	for _, app := range []string{"node", "proxy"} {
+		for _, nested := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/nested_%t", app, nested), func(t *testing.T) {
+				marker := []byte("caller-owned file must remain untouched")
+				file := filepath.Join(t.TempDir(), "config path with spaces")
+				require.NoError(t, os.WriteFile(file, marker, 0600))
+				target := file
+				if nested {
+					target = filepath.Join(file, "child")
+				}
+				exists, statErr := folderExists(target)
+				require.Error(t, statErr)
+				require.False(t, exists)
+				fetches := 0
+				f, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(string, string) error { fetches++; return errors.New("unexpected configuration fetch") }})
+				require.NoError(t, err)
+				if app == "node" {
+					err = f.FetchNodeConfigs(nil, target)
+				} else {
+					err = f.FetchProxyConfigs(nil, target)
+				}
+				require.Error(t, err, "a regular file or invalid parent is not an existing configuration directory")
+				require.Zero(t, fetches)
+				retained, readErr := os.ReadFile(file)
+				require.NoError(t, readErr)
+				require.Equal(t, marker, retained)
+			})
+		}
+	}
 }

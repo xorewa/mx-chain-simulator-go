@@ -131,10 +131,15 @@ func (f *fetcher) fetchEffectiveConfigs(info *debug.BuildInfo, repo, target, app
 }
 
 func folderExists(folderPath string) (bool, error) {
-	_, err := os.Stat(folderPath)
+	info, err := os.Stat(folderPath)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
-
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("configuration path is not a directory: %s", folderPath)
+	}
 	return true, nil
 }
