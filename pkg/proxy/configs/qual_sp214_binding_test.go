@@ -1,0 +1,106 @@
+package configs
+
+import (
+	"github.com/multiversx/mx-chain-core-go/core"
+	nodeConfig "github.com/multiversx/mx-chain-go/config"
+	nativeConfigs "github.com/multiversx/mx-chain-go/node/chainSimulator/configs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"runtime/debug"
+	"strings"
+	"testing"
+
+	"github.com/multiversx/mx-chain-go/common"
+	"github.com/multiversx/mx-chain-simulator-go/testscommon"
+	"github.com/stretchr/testify/require"
+)
+
+// UQ-06: the configuration source must follow the code actually selected by
+// Go, including replacements. These are synthetic config bodies, not a profile.
+func TestQualSP214NodeReplacementConfiguration(t *testing.T) {
+	info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Version: "v1.11.12-0.20260925100659-38884820159e", Replace: &debug.Module{Path: "github.com/xorewa/mx-chain-go", Version: "v0.0.0-20261104070344-9e22a9f8a362"}}}}
+	cloned, checked := "", ""
+	git := &testscommon.GitFetcherStub{
+		CloneCalled: func(repo, dir string) error {
+			cloned = repo
+			cfg := filepath.Join(dir, "cmd", "node", "config")
+			require.NoError(t, os.MkdirAll(cfg, 0700))
+			return os.WriteFile(filepath.Join(cfg, "config.toml"), []byte("[Hasher]\nType = \"blake2b\"\n"), 0600)
+		},
+		CheckoutCalled: func(_ string, revision string) error { checked = revision; return nil },
+	}
+	fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, git)
+	require.NoError(t, err)
+	target := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, fetcher.FetchNodeConfigs(info, target))
+	require.Equal(t, "https://github.com/xorewa/mx-chain-go", cloned)
+	require.Equal(t, "9e22a9f8a362", checked)
+	loaded, err := common.LoadMainConfig(filepath.Join(target, "config.toml"))
+	require.NoError(t, err)
+	require.Equal(t, "blake2b", loaded.Hasher.Type)
+}
+
+func TestQualSP214LocalNodeReplacementConfiguration(t *testing.T) {
+	source := t.TempDir()
+	cfg := filepath.Join(source, "cmd", "node", "config")
+	require.NoError(t, os.MkdirAll(cfg, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(cfg, "config.toml"), []byte("[Hasher]\nType = \"sha256\"\n"), 0600))
+	info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Version: "v1.11.12-0.20260925100659-38884820159e", Replace: &debug.Module{Path: source}}}}
+	git := &testscommon.GitFetcherStub{CloneCalled: func(string, string) error {
+		t.Error("a local compiled replacement must not fetch a different node")
+		return os.ErrNotExist
+	}}
+	fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, git)
+	require.NoError(t, err)
+	target := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, fetcher.FetchNodeConfigs(info, target))
+	loaded, err := common.LoadMainConfig(filepath.Join(target, "config.toml"))
+	require.NoError(t, err)
+	require.Equal(t, "sha256", loaded.Hasher.Type)
+}
+
+func TestQualSP214MissingCompiledDependencyDeniesFetch(t *testing.T) {
+	for _, info := range []*debug.BuildInfo{nil, {}, {Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go-extra", Version: "v1.0.0"}}}, {Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Replace: &debug.Module{Path: "../unlocated-node"}}}}} {
+		fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(string, string) error {
+			t.Error("unresolved code must not choose a configuration source")
+			return nil
+		}})
+		require.NoError(t, err)
+		require.Error(t, fetcher.FetchNodeConfigs(info, filepath.Join(t.TempDir(), "config")))
+	}
+}
+
+// Opt-in source-bound smoke: native config assembly only, without a node,
+// service, transaction, finality or restart claim. The caller pins this input.
+func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
+	source := os.Getenv("SP214_NODE_SOURCE")
+	if source == "" {
+		t.Skip("requires explicitly selected node source")
+	}
+	source, err := filepath.Abs(source)
+	require.NoError(t, err)
+	codeFile, _ := runtime.FuncForPC(reflect.ValueOf(nativeConfigs.CreateChainSimulatorConfigs).Pointer()).FileLine(0)
+	require.True(t, strings.HasPrefix(codeFile, source+string(filepath.Separator)), "actual native factory: %s", codeFile)
+	fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(string, string) error { t.Fatal("offline smoke must not fetch"); return nil }})
+	require.NoError(t, err)
+	copied := filepath.Join(t.TempDir(), "configs")
+	info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Replace: &debug.Module{Path: source}}}}
+	require.NoError(t, fetcher.FetchNodeConfigs(info, copied))
+	original, err := common.LoadMainConfig(filepath.Join(source, "cmd", "node", "config", "config.toml"))
+	require.NoError(t, err)
+	output, err := nativeConfigs.CreateChainSimulatorConfigs(nativeConfigs.ArgsChainSimulatorConfigs{
+		NumOfShards: 1, OriginalConfigsPath: copied, TempDir: t.TempDir(), MinNodesPerShard: 1, ConsensusGroupSize: 1, MetaChainMinNodes: 1, MetaChainConsensusGroupSize: 1,
+		RoundDurationInMillis: 6000, SupernovaRoundDurationInMillis: 600, RoundsPerEpoch: core.OptionalUint64{HasValue: true, Value: 20}, SupernovaRoundsPerEpoch: core.OptionalUint64{HasValue: true, Value: 200},
+		AlterConfigsFunction: func(cfg *nodeConfig.Configs) { cfg.GeneralConfig.GeneralSettings.ChainID = "synthetic-sp214" },
+	})
+	require.NoError(t, err)
+	require.Equal(t, "synthetic-sp214", output.Configs.GeneralConfig.GeneralSettings.ChainID)
+	require.Equal(t, original.VirtualMachine, output.Configs.GeneralConfig.VirtualMachine)
+	require.Equal(t, original.Hasher, output.Configs.GeneralConfig.Hasher)
+	require.Equal(t, original.Marshalizer, output.Configs.GeneralConfig.Marshalizer)
+	require.False(t, output.Configs.GeneralConfig.GeneralSettings.StartInEpochEnabled)
+	require.NotEmpty(t, output.GasScheduleFilename)
+	t.Logf("native_factory=%s vm=%+v gas=%s", codeFile, output.Configs.GeneralConfig.VirtualMachine, output.GasScheduleFilename)
+}

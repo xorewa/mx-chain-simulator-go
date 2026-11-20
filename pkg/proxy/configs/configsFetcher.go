@@ -1,12 +1,16 @@
 package configs
 
 import (
+	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 
 	logger "github.com/multiversx/mx-chain-logger-go"
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 )
 
 var log = logger.GetOrCreate("configs")
@@ -41,10 +45,7 @@ func (f *fetcher) FetchProxyConfigs(info *debug.BuildInfo, pathWhereToPutConfigs
 		return nil
 	}
 
-	mxProxyTag := extractTag(info, f.mxChainProxy)
-	log.Info("fetching proxy configs...", "repo", f.mxChainProxy, "version", mxProxyTag)
-
-	return f.fetchConfigFolder(f.mxChainProxy, mxProxyTag, pathWhereToPutConfigs, appProxy)
+	return f.fetchEffectiveConfigs(info, f.mxChainProxy, pathWhereToPutConfigs, appProxy)
 }
 
 // FetchNodeConfigs will try to fetch the node configs
@@ -57,10 +58,7 @@ func (f *fetcher) FetchNodeConfigs(info *debug.BuildInfo, pathWhereToPutConfigs 
 		return nil
 	}
 
-	mxNodeTag := extractTag(info, f.mxChainNodeRepo)
-	log.Info("fetching node configs...", "repo", f.mxChainNodeRepo, "version", mxNodeTag)
-
-	return f.fetchConfigFolder(f.mxChainNodeRepo, mxNodeTag, pathWhereToPutConfigs, appNode)
+	return f.fetchEffectiveConfigs(info, f.mxChainNodeRepo, pathWhereToPutConfigs, appNode)
 }
 
 func (f *fetcher) fetchConfigFolder(repo string, version string, pathWhereToSaveConfig string, app string) error {
@@ -84,22 +82,43 @@ func (f *fetcher) fetchConfigFolder(repo string, version string, pathWhereToSave
 	return os.RemoveAll(pathToRepo)
 }
 
-func extractTag(info *debug.BuildInfo, repo string) string {
+// The runtime configuration source follows Go's effective compiled module,
+// rather than the version on the left side of a module replacement.
+func (f *fetcher) fetchEffectiveConfigs(info *debug.BuildInfo, repo, target, app string) error {
+	if info == nil {
+		return fmt.Errorf("missing build information for %s", repo)
+	}
+	modulePath := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://"), ".git")
 	for _, dep := range info.Deps {
-		if strings.Contains(repo, dep.Path) {
-			return extractVersionOrCommit(dep.Version)
+		if dep == nil || dep.Path != modulePath {
+			continue
 		}
+		effective := dep
+		if dep.Replace != nil {
+			effective = dep.Replace
+		}
+		if filepath.IsAbs(effective.Path) && (effective.Version == "" || effective.Version == "(devel)") {
+			return copyFolderWithAllFiles(filepath.Join(effective.Path, "cmd", app, "config"), target)
+		}
+		if !semver.IsValid(effective.Version) {
+			return fmt.Errorf("unresolved configuration source for %s", modulePath)
+		}
+		revision := effective.Version
+		if module.IsPseudoVersion(revision) {
+			var err error
+			revision, err = module.PseudoVersionRev(revision)
+			if err != nil {
+				return err
+			}
+		}
+		sourceRepo := repo
+		if dep.Replace != nil {
+			sourceRepo = "https://" + effective.Path
+		}
+		log.Info("fetching configs for compiled module", "repo", sourceRepo, "version", revision)
+		return f.fetchConfigFolder(sourceRepo, revision, target, app)
 	}
-
-	return ""
-}
-
-func extractVersionOrCommit(versionStr string) string {
-	if strings.Contains(versionStr, "-") {
-		parts := strings.Split(versionStr, "-")
-		return parts[len(parts)-1]
-	}
-	return versionStr
+	return fmt.Errorf("compiled dependency not found for %s", modulePath)
 }
 
 func folderExists(folderPath string) (bool, error) {
