@@ -1,6 +1,8 @@
 package configs
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/multiversx/mx-chain-go/node/chainSimulator/dtos"
@@ -8,9 +10,17 @@ import (
 )
 
 func createArgsProxyConfigs(t *testing.T) ArgsProxyConfigs {
+	t.Helper()
+
+	// Stage only the public TOML instead of copying the repository fixture directory.
+	fixtureDir := t.TempDir()
+	body, err := os.ReadFile(filepath.Join("testdata", "config.toml"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(fixtureDir, "config.toml"), body, 0600))
+
 	return ArgsProxyConfigs{
 		TemDir:            t.TempDir(),
-		PathToProxyConfig: "testdata",
+		PathToProxyConfig: fixtureDir,
 		ServerPort:        1234,
 		RestApiInterfaces: map[uint32]string{
 			0: "http://127.0.0.1:8080",
@@ -22,7 +32,8 @@ func createArgsProxyConfigs(t *testing.T) ArgsProxyConfigs {
 				Address: dtos.WalletAddress{
 					Bech32: "erd17g9splt634xppt782cktfyyfmhdqlya9vqlqjeclpk65ckuxkcwqxu78wy",
 				},
-				PrivateKeyHex: "NzhkOGI1ZDYxOWVkNzkyY2U5ZWE1YTk5YjZkYjA4NzgwMDA1MzE3OTRlYmVhNzFk\nNWRhYWUwODdlNDE4MGZmZGYyMGIwMGZkN2E4ZDRjMTBhZmM3NTYyY2I0OTA4OWRk\nZGEwZjkzYTU2MDNlMDk2NzFmMGRiNTRjNWI4NmI2MWM=",
+				// The config writer serializes this payload without loading a signing key.
+				PrivateKeyHex: "public-test-payload",
 			},
 		},
 	}
