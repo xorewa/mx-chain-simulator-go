@@ -128,7 +128,7 @@ func qualSP214AdmitCaseInputs() (qualSP214CaseInputs, error) {
 	if err != nil {
 		return in, err
 	}
-	_, err = qualSP214CheckExecutable(executable, in.modules, true)
+	_, err = qualSP214CheckExecutable(executable, in.modules, qualSP214ReadMappings)
 	if err != nil {
 		return in, err
 	}
@@ -149,8 +149,12 @@ func qualSP214CopyNodeConfigs(in qualSP214CaseInputs, target string) error {
 // files/directories and symlinks. This gate runs after fetch/existing/skip loading
 // and BEFORE any native simulator case; standalone runtime remains unadmitted.
 func qualSP214AdmitNodeConfigs(in qualSP214CaseInputs, target string) error {
-	prefix := "cmd/node/config/"
-	raw, err := qualSP214Git(in.node, "ls-tree", "-rz", in.pin, "--", "cmd/node/config")
+	return qualSP214AdmitTrackedConfigs(in.node, in.pin, "cmd/node/config", target)
+}
+
+func qualSP214AdmitTrackedConfigs(root, commit, configDir, target string) error {
+	prefix := configDir + "/"
+	raw, err := qualSP214Git(root, "ls-tree", "-rz", commit, "--", configDir)
 	if err != nil {
 		return err
 	}
@@ -170,7 +174,7 @@ func qualSP214AdmitNodeConfigs(in qualSP214CaseInputs, target string) error {
 			return fmt.Errorf("unsupported pinned config member: %s", name)
 		}
 		rel := strings.TrimPrefix(name, prefix)
-		body, e := qualSP214Git(in.node, "cat-file", "blob", header[2])
+		body, e := qualSP214Git(root, "cat-file", "blob", header[2])
 		if e != nil {
 			return e
 		}
@@ -224,9 +228,25 @@ func qualSP214AdmitNodeConfigs(in qualSP214CaseInputs, target string) error {
 }
 
 func TestQualSP214PreCaseRejectsMissingAndSubstitutedInputs(t *testing.T) {
-	if _, err := qualSP214AdmitCaseInputs(); err != nil {
+	inputs, err := qualSP214AdmitCaseInputs()
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("different repository", func(t *testing.T) {
+		t.Setenv("SP214_SIMULATOR_SOURCE", inputs.node)
+		t.Setenv("SP214_SIMULATOR_COMMIT", inputs.pin)
+		_, err := qualSP214AdmitCaseInputs()
+		if err == nil || !strings.Contains(err.Error(), "simulator path is not the actual compiled source") {
+			t.Fatalf("expected compiled simulator source rejection, got %v", err)
+		}
+	})
+	t.Run("different active workspace", func(t *testing.T) {
+		t.Setenv("GOWORK", inputs.nodeWork)
+		_, err := qualSP214AdmitCaseInputs()
+		if err == nil || !strings.Contains(err.Error(), "executing workspace differs from admitted simulator workspace") {
+			t.Fatalf("expected executing workspace rejection, got %v", err)
+		}
+	})
 	for _, key := range qualSP214RequiredInputs {
 		t.Run("missing_"+key, func(t *testing.T) {
 			t.Setenv(key, "")

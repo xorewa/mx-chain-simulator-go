@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -30,21 +31,24 @@ func qualSP214RunCLICommand(t *testing.T, timeout time.Duration, dir string, env
 	require.NoError(t, err, "%s %v: %s", name, args, raw)
 }
 
-func qualSP214BuildBoundCLI(t *testing.T, inputs qualSP214CaseInputs) string {
+func qualSP214BuildBoundCLI(t *testing.T, inputs qualSP214CaseInputs) (string, *debug.BuildInfo) {
 	t.Helper()
 	goBinary := filepath.Join(runtime.GOROOT(), "bin", "go")
 	binary := filepath.Join(t.TempDir(), "chainsimulator")
 	qualSP214RunCLICommand(t, 75*time.Second, inputs.simulator, os.Environ(), goBinary, "build", "-o", binary, "./cmd/chainsimulator")
-	info, err := qualSP214CheckExecutable(binary, inputs.modules, false)
+	info, err := qualSP214CheckExecutable(binary, inputs.modules, nil)
 	require.NoError(t, err)
 	require.Equal(t, "github.com/multiversx/mx-chain-simulator-go/cmd/chainsimulator", info.Path)
-	return binary
+	return binary, info
 }
 
 func TestQualSP214CompiledCLIIdentity(t *testing.T) {
 	inputs, err := qualSP214AdmitCaseInputs()
 	require.NoError(t, err)
-	qualSP214BuildBoundCLI(t, inputs)
+	proxy, err := qualSP214AdmitProxySource(inputs)
+	require.NoError(t, err)
+	_, info := qualSP214BuildBoundCLI(t, inputs)
+	require.NoError(t, proxy.admitCompiled(info))
 }
 
 // Execute only the existing fetch-and-exit CLI branch.
@@ -52,13 +56,20 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 	require.NoError(t, qualSP214CheckCaseOracle())
 	inputs, admissionErr := qualSP214AdmitCaseInputs()
 	require.NoError(t, admissionErr)
-	binary := qualSP214BuildBoundCLI(t, inputs)
+	proxySource, err := qualSP214AdmitProxySource(inputs)
+	require.NoError(t, err)
+	binary, info := qualSP214BuildBoundCLI(t, inputs)
+	require.NoError(t, proxySource.admitCompiled(info))
 	root, node := inputs.simulator, inputs.node
 	cfgPath := filepath.Join(root, "cmd", "chainsimulator", "config", "config.toml")
 	overridePath := filepath.Join(root, "cmd", "chainsimulator", "config", "nodeOverrideDefault.toml")
 	target := filepath.Join(t.TempDir(), "node configs")
-	// Proxy config is explicitly supplied; this test checks the node fetch path.
-	proxy := t.TempDir()
+	// Keep the CLI offline while supplying the versioned proxy config through
+	// the same clone/copy implementation and checking its independent pin.
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	proxy := filepath.Join(t.TempDir(), "proxy configs")
+	require.NoError(t, proxySource.fetchOffline(proxy))
+	require.NoError(t, proxySource.admitConfigs(proxy))
 	noGit := t.TempDir()
 	require.NoError(t, os.Symlink("/bin/false", filepath.Join(noGit, "git")))
 	env := append([]string(nil), os.Environ()...)
@@ -69,6 +80,7 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 	}
 	qualSP214RunCLICommand(t, 10*time.Second, root, env, binary, "--config", cfgPath, "--node-override-config", overridePath, "--node-configs", target, "--proxy-configs", proxy, "--fetch-configs-and-close")
 	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, target))
+	require.NoError(t, proxySource.admitConfigs(proxy))
 	// Legacy fetch-and-exit accepts caller-supplied existing directories, and
 	// skip-download deliberately does no fetching. Neither may admit a case:
 	// the mandatory pre-case gate must reject their substituted bodies first.
