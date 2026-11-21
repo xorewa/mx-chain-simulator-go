@@ -2,7 +2,6 @@ package configs
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"github.com/multiversx/mx-chain-simulator-go/testscommon"
 	"io"
@@ -22,7 +21,19 @@ import (
 // acceptance. Cases cannot start from unchecked caller paths or copied configs.
 // The owner supplies exact source inputs; Go's existing Hash1 binds even an
 // uncommitted producer candidate without inventing a protocol hash/namespace.
-type qualSP214CaseInputs struct{ simulator, node, pin string }
+type qualSP214CaseInputs struct {
+	simulator, node, pin string
+	nodeWork, simWork    string
+	modules              map[string]qualSP214Module
+}
+
+var qualSP214RequiredInputs = []string{
+	"SP214_SIMULATOR_SOURCE", "SP214_SIMULATOR_COMMIT", "SP214_SIMULATOR_SOURCE_SUM",
+	"SP214_NODE_SOURCE", "SP214_NODE_COMMIT", "SP214_COMMON_COMMIT",
+	"SP214_NODE_WORKSPACE", "SP214_NODE_WORKSPACE_SHA256", "SP214_NODE_WORKSPACE_SUM_SHA256",
+	"SP214_SIMULATOR_WORKSPACE", "SP214_SIMULATOR_WORKSPACE_SHA256", "SP214_SIMULATOR_WORKSPACE_SUM_SHA256",
+	"SP214_VM_LIBRARY_SHA256",
+}
 
 func qualSP214Git(root string, args ...string) ([]byte, error) {
 	argv := append([]string{"-c", "protocol.allow=never", "-C", root}, args...)
@@ -50,7 +61,7 @@ func qualSP214CheckCommit(root, pin string, clean bool) error {
 
 func qualSP214AdmitCaseInputs() (qualSP214CaseInputs, error) {
 	var in qualSP214CaseInputs
-	for _, key := range []string{"SP214_SIMULATOR_SOURCE", "SP214_SIMULATOR_COMMIT", "SP214_SIMULATOR_SOURCE_SUM", "SP214_NODE_SOURCE", "SP214_NODE_COMMIT", "SP214_COMMON_COMMIT", "SP214_NODE_WORKSPACE", "SP214_SIMULATOR_WORKSPACE"} {
+	for _, key := range qualSP214RequiredInputs {
 		if os.Getenv(key) == "" {
 			return in, fmt.Errorf("missing required pre-case input %s", key)
 		}
@@ -69,7 +80,8 @@ func qualSP214AdmitCaseInputs() (qualSP214CaseInputs, error) {
 		return in, fmt.Errorf("compiled source locator unavailable")
 	}
 	actual := filepath.Clean(filepath.Join(filepath.Dir(file), "../../.."))
-	in = qualSP214CaseInputs{os.Getenv("SP214_SIMULATOR_SOURCE"), os.Getenv("SP214_NODE_SOURCE"), os.Getenv("SP214_NODE_COMMIT")}
+	in.simulator, in.node, in.pin = os.Getenv("SP214_SIMULATOR_SOURCE"), os.Getenv("SP214_NODE_SOURCE"), os.Getenv("SP214_NODE_COMMIT")
+	in.nodeWork, in.simWork = os.Getenv("SP214_NODE_WORKSPACE"), os.Getenv("SP214_SIMULATOR_WORKSPACE")
 	if filepath.Clean(in.simulator) != actual {
 		return in, fmt.Errorf("simulator path is not the actual compiled source: %s != %s", in.simulator, actual)
 	}
@@ -91,31 +103,45 @@ func qualSP214AdmitCaseInputs() (qualSP214CaseInputs, error) {
 	if err = qualSP214CheckCommit(in.node, in.pin, true); err != nil {
 		return in, err
 	}
-	for _, key := range []string{"SP214_NODE_WORKSPACE", "SP214_SIMULATOR_WORKSPACE"} {
-		if !filepath.IsAbs(os.Getenv(key)) {
-			return in, fmt.Errorf("absolute workspace required: %s", key)
-		}
-	}
-	if os.Getenv("GOWORK") != os.Getenv("SP214_SIMULATOR_WORKSPACE") {
+	if os.Getenv("GOWORK") != in.simWork {
 		return in, fmt.Errorf("executing workspace differs from admitted simulator workspace")
 	}
-	cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "list", "-m", "-json", "github.com/multiversx/mx-chain-vm-common-go")
-	cmd.Dir = in.simulator
-	raw, err := cmd.Output()
+	for _, workspace := range []struct{ path, prefix string }{{in.nodeWork, "SP214_NODE"}, {in.simWork, "SP214_SIMULATOR"}} {
+		if err = qualSP214CheckWorkspace(workspace.path, os.Getenv(workspace.prefix+"_WORKSPACE_SHA256"),
+			os.Getenv(workspace.prefix+"_WORKSPACE_SUM_SHA256")); err != nil {
+			return in, err
+		}
+	}
+	var nodeModules map[string]qualSP214Module
+	nodeModules, err = qualSP214ReadModules(in.node, in.nodeWork, qualSP214NativeModules...)
 	if err != nil {
 		return in, err
 	}
-	var common qualSP214Module
-	if err = json.Unmarshal(raw, &common); err != nil {
+	in.modules, err = qualSP214ReadModules(in.simulator, in.simWork, qualSP214NativeModules...)
+	if err != nil {
 		return in, err
 	}
-	if common.Replace != nil {
-		common = *common.Replace
+	if err = qualSP214CheckNativeSelection(in.node, os.Getenv("SP214_COMMON_COMMIT"), in.modules, nodeModules); err != nil {
+		return in, err
 	}
-	if err = qualSP214CheckCommit(common.Dir, os.Getenv("SP214_COMMON_COMMIT"), true); err != nil {
+	executable, err := os.Executable()
+	if err != nil {
+		return in, err
+	}
+	_, err = qualSP214CheckExecutable(executable, in.modules, true)
+	if err != nil {
 		return in, err
 	}
 	return in, nil
+}
+
+// Test executables omit dependency BuildInfo. The gate has already bound this
+// node directory to the executable and the agreed Git source.
+func qualSP214CopyNodeConfigs(in qualSP214CaseInputs, target string) error {
+	if err := publishConfigFolder(filepath.Join(in.node, "cmd", "node", "config"), target); err != nil {
+		return err
+	}
+	return qualSP214AdmitNodeConfigs(in, target)
 }
 
 // Expected bytes come directly from the admitted pinned Git tree, independently
@@ -201,7 +227,7 @@ func TestQualSP214PreCaseRejectsMissingAndSubstitutedInputs(t *testing.T) {
 	if _, err := qualSP214AdmitCaseInputs(); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"SP214_SIMULATOR_SOURCE", "SP214_SIMULATOR_COMMIT", "SP214_SIMULATOR_SOURCE_SUM", "SP214_NODE_SOURCE", "SP214_NODE_COMMIT", "SP214_COMMON_COMMIT", "SP214_NODE_WORKSPACE", "SP214_SIMULATOR_WORKSPACE"} {
+	for _, key := range qualSP214RequiredInputs {
 		t.Run("missing_"+key, func(t *testing.T) {
 			t.Setenv(key, "")
 			if _, err := qualSP214AdmitCaseInputs(); err == nil {
@@ -209,7 +235,8 @@ func TestQualSP214PreCaseRejectsMissingAndSubstitutedInputs(t *testing.T) {
 			}
 		})
 	}
-	for key, value := range map[string]string{"SP214_SIMULATOR_SOURCE": t.TempDir(), "SP214_SIMULATOR_COMMIT": strings.Repeat("0", 40), "SP214_SIMULATOR_SOURCE_SUM": "h1:unadmitted", "SP214_NODE_COMMIT": strings.Repeat("0", 40), "SP214_COMMON_COMMIT": strings.Repeat("0", 40), "GOPROXY": "direct"} {
+	for key, value := range map[string]string{"SP214_SIMULATOR_SOURCE": t.TempDir(), "SP214_SIMULATOR_COMMIT": strings.Repeat("0", 40), "SP214_SIMULATOR_SOURCE_SUM": "h1:unadmitted", "SP214_NODE_COMMIT": strings.Repeat("0", 40), "SP214_COMMON_COMMIT": strings.Repeat("0", 40), "GOPROXY": "direct",
+		"SP214_NODE_WORKSPACE_SHA256": strings.Repeat("0", 64), "SP214_SIMULATOR_WORKSPACE_SHA256": strings.Repeat("0", 64), "SP214_VM_LIBRARY_SHA256": strings.Repeat("0", 64)} {
 		t.Run("substituted_"+key, func(t *testing.T) {
 			t.Setenv(key, value)
 			if _, err := qualSP214AdmitCaseInputs(); err == nil {

@@ -78,6 +78,7 @@ func TestQualSP214MissingCompiledDependencyDeniesFetch(t *testing.T) {
 // Opt-in source-bound smoke: native config assembly only, without a node,
 // service, transaction, finality or restart claim. The caller pins this input.
 func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
+	require.NoError(t, qualSP214CheckCaseOracle())
 	inputs, admissionErr := qualSP214AdmitCaseInputs()
 	require.NoError(t, admissionErr)
 	source := inputs.node
@@ -85,12 +86,8 @@ func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
 	require.NoError(t, err)
 	codeFile, _ := runtime.FuncForPC(reflect.ValueOf(nativeConfigs.CreateChainSimulatorConfigs).Pointer()).FileLine(0)
 	require.True(t, strings.HasPrefix(codeFile, source+string(filepath.Separator)), "actual native factory: %s", codeFile)
-	fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(string, string) error { t.Fatal("offline smoke must not fetch"); return nil }})
-	require.NoError(t, err)
 	copied := filepath.Join(t.TempDir(), "configs")
-	info := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Replace: &debug.Module{Path: source}}}}
-	require.NoError(t, fetcher.FetchNodeConfigs(info, copied))
-	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, copied))
+	require.NoError(t, qualSP214CopyNodeConfigs(inputs, copied))
 	original, err := common.LoadMainConfig(filepath.Join(source, "cmd", "node", "config", "config.toml"))
 	require.NoError(t, err)
 	output, err := nativeConfigs.CreateChainSimulatorConfigs(nativeConfigs.ArgsChainSimulatorConfigs{

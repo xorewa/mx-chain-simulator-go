@@ -2,21 +2,14 @@ package configs
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
-	"encoding/json"
 	nativeVM "github.com/multiversx/mx-chain-go/vm"
 	vmcommon "github.com/multiversx/mx-chain-vm-common-go"
 	"math/big"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"runtime/debug"
-	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/multiversx/mx-chain-core-go/core"
 	"github.com/multiversx/mx-chain-core-go/data/transaction"
@@ -26,7 +19,6 @@ import (
 	nativeAPI "github.com/multiversx/mx-chain-go/node/chainSimulator/components/api"
 	"github.com/multiversx/mx-chain-go/process"
 	"github.com/multiversx/mx-chain-go/state"
-	"github.com/multiversx/mx-chain-simulator-go/testscommon"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,16 +26,12 @@ import (
 // configuration builder alone. All identities/bounds are synthetic test inputs.
 // No HTTP/P2P service, broadcast transaction, DRWA admission or restart credit.
 func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
+	require.NoError(t, qualSP214CheckCaseOracle())
 	inputs, admissionErr := qualSP214AdmitCaseInputs()
 	require.NoError(t, admissionErr)
-	source := inputs.node
-	require.True(t, filepath.IsAbs(source))
-	fetcher, err := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{CloneCalled: func(string, string) error { t.Fatal("local factory test must not fetch"); return nil }})
-	require.NoError(t, err)
 	// Exercise the same effective-source copier before entering native assembly.
 	target := filepath.Join(t.TempDir(), "configs")
-	require.NoError(t, fetcher.FetchNodeConfigs(&debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/multiversx/mx-chain-go", Replace: &debug.Module{Path: source}}}}, target))
-	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, target))
+	require.NoError(t, qualSP214CopyNodeConfigs(inputs, target))
 	args := nativeSimulator.ArgsChainSimulator{
 		TempDir: t.TempDir(), PathToInitialConfig: target, NumOfShards: 3, MinNodesPerShard: 1, MetaChainMinNodes: 1,
 		InitialRound: 7, RoundDurationInMillis: 6000, SupernovaRoundDurationInMillis: 600,
@@ -77,30 +65,6 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, simulator)
 	t.Cleanup(simulator.Close)
-	// Linux/amd64 is the pinned qualification host. Bind the actually mapped
-	// C library to Go's selected VM module; a version string alone cannot do so.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	selectedVM, err := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "list", "-m", "-json", "github.com/multiversx/mx-chain-vm-go").Output()
-	require.NoError(t, err)
-	var module qualSP214Module
-	require.NoError(t, json.Unmarshal(selectedVM, &module))
-	if module.Replace != nil {
-		module = *module.Replace
-	}
-	require.Equal(t, "v1.5.52", module.Version)
-	require.True(t, filepath.IsAbs(module.Dir))
-	library := filepath.Join(module.Dir, "wasmer2", "libvmexeccapi.so")
-	maps, err := os.ReadFile("/proc/self/maps")
-	require.NoError(t, err)
-	mapped := false
-	for _, line := range strings.Split(string(maps), "\n") {
-		if strings.Contains(line, "libvmexeccapi.so") {
-			require.True(t, strings.HasSuffix(line, " "+library), "foreign/deleted VM library mapping: %s", line)
-			mapped = true
-		}
-	}
-	require.True(t, mapped, "selected native VM library is not mapped")
 	// Negative control for the actual startup boundary: the dry-run API has
 	// no current root until the CLI's empty-block prelude. It must not mutate
 	// live state or be credited as a successful simulation before that step.
