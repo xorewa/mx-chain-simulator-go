@@ -97,11 +97,22 @@ func TestConfigsFetcher(t *testing.T) {
 	})
 	t.Run("FetchProxyConfigs should work", func(t *testing.T) {
 		dir := path.Join(t.TempDir(), "shouldWorkTest")
+		configBytes := []byte("[GeneralSettings]\n")
+		var clonedDir string
+		var checkedOut bool
 		cf, _ := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{
 			CloneCalled: func(r, d string) error {
-				err := os.MkdirAll(path.Join(d, "cmd/proxy/config"), os.ModePerm)
-				require.NoError(t, err)
-
+				require.Equal(t, mxProxyRepo, r)
+				clonedDir = d
+				configDir := path.Join(d, "cmd/proxy/config")
+				require.NoError(t, os.MkdirAll(configDir, os.ModePerm))
+				return os.WriteFile(path.Join(configDir, "config.toml"), configBytes, 0600)
+			},
+			CheckoutCalled: func(repoDir, revision string) error {
+				require.NotEmpty(t, clonedDir)
+				require.Equal(t, clonedDir, repoDir)
+				require.Equal(t, "v1.1.41", revision)
+				checkedOut = true
 				return nil
 			},
 		})
@@ -119,6 +130,10 @@ func TestConfigsFetcher(t *testing.T) {
 			},
 		}, dir)
 		require.Nil(t, err)
+		require.True(t, checkedOut)
+		actual, err := os.ReadFile(path.Join(dir, "config.toml"))
+		require.NoError(t, err)
+		require.Equal(t, configBytes, actual)
 	})
 	t.Run("FetchNodeConfigs dir already exists should early exit", func(t *testing.T) {
 		cf, _ := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{
@@ -140,11 +155,22 @@ func TestConfigsFetcher(t *testing.T) {
 	})
 	t.Run("FetchNodeConfigs should work", func(t *testing.T) {
 		dir := path.Join(t.TempDir(), "shouldWorkTest")
+		configBytes := []byte("[Hasher]\nType = \"sha256\"\n")
+		var clonedDir string
+		var checkedOut bool
 		cf, _ := NewConfigsFetcher(mxNodeRepo, mxProxyRepo, &testscommon.GitFetcherStub{
 			CloneCalled: func(r, d string) error {
-				err := os.MkdirAll(path.Join(d, "cmd/node/config"), os.ModePerm)
-				require.NoError(t, err)
-
+				require.Equal(t, mxNodeRepo, r)
+				clonedDir = d
+				configDir := path.Join(d, "cmd/node/config")
+				require.NoError(t, os.MkdirAll(configDir, os.ModePerm))
+				return os.WriteFile(path.Join(configDir, "config.toml"), configBytes, 0600)
+			},
+			CheckoutCalled: func(repoDir, revision string) error {
+				require.NotEmpty(t, clonedDir)
+				require.Equal(t, clonedDir, repoDir)
+				require.Equal(t, "c71f3fc323f4", revision)
+				checkedOut = true
 				return nil
 			},
 		})
@@ -162,5 +188,9 @@ func TestConfigsFetcher(t *testing.T) {
 			},
 		}, dir)
 		require.Nil(t, err)
+		require.True(t, checkedOut)
+		actual, err := os.ReadFile(path.Join(dir, "config.toml"))
+		require.NoError(t, err)
+		require.Equal(t, configBytes, actual)
 	})
 }
