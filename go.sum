@@ -690,8 +690,8 @@ github.com/xdg-go/pbkdf2 v1.0.0/go.mod h1:jrpuAogTd400dnrH08LKmI/xc1MbPOebTwRqcT
 github.com/xdg-go/scram v1.2.0/go.mod h1:3dlrS0iBaWKYVt2ZfA4cj48umJZ+cAEbR6/SjLA88I8=
 github.com/xdg-go/stringprep v1.0.4/go.mod h1:mPGuuIYwz7CmR2bT9j4GbQqutWS1zV24gijq1dTyGkM=
 github.com/xhit/go-str2duration/v2 v2.1.0/go.mod h1:ohY8p+0f07DiV6Em5LKB0s2YpLtXVyJfNt1+BlmyAsU=
-github.com/xorewa/mx-chain-go v0.0.0-20261122200907-42c386daa562 h1:mKqnkIR+jYjpPJv8o3Jnzpsu8zGgV+g8/+Fs3HXa1IA=
-github.com/xorewa/mx-chain-go v0.0.0-20261122200907-42c386daa562/go.mod h1:CLCoErhKNBDJvHR2MsRpJkaKrWq7nocTT3wpqN+ZEF4=
+github.com/xorewa/mx-chain-go v0.0.0-20261125214004-ef8de4bff59a h1:FLxeGrSZOV2irPHkN/F2YYpwP3SYDnmg05J1XmaRBms=
+github.com/xorewa/mx-chain-go v0.0.0-20261125214004-ef8de4bff59a/go.mod h1:CLCoErhKNBDJvHR2MsRpJkaKrWq7nocTT3wpqN+ZEF4=
 github.com/xorewa/mx-chain-vm-common-go v0.0.0-20261121171453-65fdfdd8ff11 h1:wXchOd4x7UXBYbZtNK7wqOU9RXAjCrNr0rgmOfr014A=
 github.com/xorewa/mx-chain-vm-common-go v0.0.0-20261121171453-65fdfdd8ff11/go.mod h1:Lk2ZNxVCThYFbFhjXxy1S8PwqjcEnF7uvTQ0QvA4BbQ=
 github.com/xrash/smetrics v0.0.0-20240521201337-686a1a2994c1/go.mod h1:Ohn+xnUBiLI6FVj/9LpzZWtj1/D6lUovWYBkxHVV3aM=
