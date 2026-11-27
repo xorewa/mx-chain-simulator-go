@@ -43,11 +43,14 @@ var (
 	helpTemplate = `NAME:
    {{.Name}} - {{.Usage}}
 USAGE:
-   {{.HelpName}} {{if .VisibleFlags}}[global options]{{end}}
+   {{.HelpName}} {{if .VisibleFlags}}[global options]{{end}}{{if .Commands}} [command]{{end}}
    {{if len .Authors}}
 AUTHOR:
    {{range .Authors}}{{ . }}{{end}}
    {{end}}{{if .Commands}}
+COMMANDS:
+   {{range .VisibleCommands}}{{.Name}} - {{.Usage}}
+   {{end}}
 GLOBAL OPTIONS:
    {{range .VisibleFlags}}{{.}}
    {{end}}
@@ -58,6 +61,15 @@ VERSION:
 )
 
 func main() {
+	app := newSimulatorApp()
+	err := app.Run(os.Args)
+	if err != nil {
+		log.Error(err.Error())
+		os.Exit(1)
+	}
+}
+
+func newSimulatorApp() *cli.App {
 	app := cli.NewApp()
 	cli.AppHelpTemplate = helpTemplate
 	app.Name = "Chain Simulator"
@@ -104,12 +116,9 @@ func main() {
 	}
 
 	app.Action = startChainSimulator
+	app.Commands = []cli.Command{configIdentitiesCommand()}
 
-	err := app.Run(os.Args)
-	if err != nil {
-		log.Error(err.Error())
-		os.Exit(1)
-	}
+	return app
 }
 
 func startChainSimulator(ctx *cli.Context) error {
