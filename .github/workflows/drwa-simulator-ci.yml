@@ -83,7 +83,7 @@ jobs:
             if [[ "$mode" == race ]]; then flags=(-race); fi
             for package in cmd/chainsimulator config pkg/facade pkg/factory pkg/process pkg/process/disabled pkg/proxy/configs; do
               case "$package" in
-                cmd/chainsimulator) roots='TestQualSP214ConfigIdentitiesCommandReportsSelectedInputs|TestQualSP214ConfigIdentitiesCommandUsesOrdinaryDefaultSelection|TestQualSP214ConfigIdentitiesCommandAppearsInHelp|TestQualSP214OrdinaryMainConfigLoader|TestQualSP214OrdinaryPortConfigDTO|TestQualSP214OrdinaryConfigLoadIsolation' ;;
+                cmd/chainsimulator) roots='TestQualSP214ConfigIdentitiesCommandReportsSelectedInputs|TestQualSP214ConfigIdentitiesCommandUsesOrdinaryDefaultSelection|TestQualSP214ConfigIdentitiesCommandAppearsInHelp|TestQualSP214OrdinaryMainConfigLoader|TestQualSP214OrdinaryPortConfigDTO|TestQualSP214OrdinaryConfigLoadIsolation|TestQualSP214OrdinaryScalarConfigDTO|TestQualSP214OrdinaryConfigIdentitySchema' ;;
                 config) roots='TestNewOverrideConfigsHandler|TestOverrideConfigsHandler_ReadAll|TestLoadNodeOverrideConfigs|TestQualSP214OrdinaryEmptyOverrideList|TestQualSP214OrdinaryLoggingConfigDTO' ;;
                 pkg/facade) roots='TestNewSimulatorFacade|TestSimulatorFacade_IsInterfaceNil|TestSimulatorFacade_GetObserversInfo|TestQualSP214OrdinaryObserverSnapshots|TestSimulatorFacade_GenerateBlocks|TestSimulatorFacade_GenerateBlocksUntilEpochIsReached|TestSimulatorFacade_ForceUpdateValidatorStatistics' ;;
                 pkg/factory) roots='TestCreateBlocksGenerator' ;;
