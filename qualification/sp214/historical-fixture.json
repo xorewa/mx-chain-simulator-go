@@ -11,7 +11,7 @@
   "vm_library": "wasmer2/libvmexeccapi.so",
   "vm_library_sha256": "1fca572eca122cabb5bab02d0082483042cbd6fa653c839ff064fdc1a59cc6b6",
   "workspace_sums": {
-    "node": "e6d0c624ee9c99048263c0daf6b4d42a1fa350117376cbe32e39db2f5a9c4ef9",
-    "simulator": "67a0341d9fb641ad92a62d222384e11c4e923a54e7f0019a174ab3017b2984d2"
+    "node": "74247c746e3daa29f7b3af3adad47c4b5ffdb79c116801b21b033ccfd1e8809a",
+    "simulator": "79680fef371e297b1c6bee56994e1bca211d0124e1cd021cfa87c0efba15a2a3"
   }
 }
