@@ -22,3 +22,10 @@ workspace module graph and compile-time package dependencies using
 preparation receipts. The qualification runner still requires an isolated
 loopback-only network namespace and validates its own independently rendered
 workspace locks before any selected historical check.
+
+Online resolver-added checksums stay in disposable preparation workspaces.
+Existing committed checksum entries are checked unchanged; the helper then
+re-renders the original sealed workspaces separately, disables module and
+sum database lookups and requires those original workspaces to remain byte
+identical. Only the unchanged pre-offline preparation success is carried to
+the historical runner; no generated checksum is adopted.
