@@ -65,71 +65,24 @@ jobs:
             go build -p=2 ./...
             go vet -p=2 ./...
           '
-      # Existing nominal local config, temp-file I/O, DTO and mock-only unit tests.
-      # No operational CLI, native assembly, transaction, node or simulator
-      # launch, or tests with unresolved input/oracle admission.
-      - name: Existing ordinary unit tests (normal and race)
+      # Every ordinary root, with no qualification tag or root filter.
+      - name: Complete ordinary suite (normal and race)
         env:
           GOPROXY: 'off'
           GOSUMDB: 'off'
         run: |
           set -euo pipefail
-          unshare --user --map-root-user --net -- bash -s <<'OFFLINE'
+          unshare --user --map-current-user --net -- bash -s <<'OFFLINE'
           set -euo pipefail
           receipts=$(mktemp -d)
           trap 'rm -rf -- "$receipts"' EXIT
           for mode in normal race; do
             flags=()
             if [[ "$mode" == race ]]; then flags=(-race); fi
-            for package in cmd/chainsimulator config pkg/facade pkg/factory pkg/process pkg/process/disabled pkg/proxy/configs; do
-              case "$package" in
-                cmd/chainsimulator) roots='TestQualSP214ConfigIdentitiesCommandReportsSelectedInputs|TestQualSP214ConfigIdentitiesCommandUsesOrdinaryDefaultSelection|TestQualSP214ConfigIdentitiesCommandAppearsInHelp|TestQualSP214OrdinaryMainConfigLoader|TestQualSP214OrdinaryPortConfigDTO|TestQualSP214OrdinaryConfigLoadIsolation|TestQualSP214OrdinaryScalarConfigDTO|TestQualSP214OrdinaryConfigIdentitySchema' ;;
-                config) roots='TestNewOverrideConfigsHandler|TestOverrideConfigsHandler_ReadAll|TestLoadNodeOverrideConfigs|TestQualSP214OrdinaryEmptyOverrideList|TestQualSP214OrdinaryLoggingConfigDTO' ;;
-                pkg/facade) roots='TestNewSimulatorFacade|TestSimulatorFacade_IsInterfaceNil|TestSimulatorFacade_GetObserversInfo|TestQualSP214OrdinaryObserverSnapshots|TestQualSP214OrdinaryObserverFormatErrors|TestSimulatorFacade_GenerateBlocks|TestSimulatorFacade_GenerateBlocksUntilEpochIsReached|TestSimulatorFacade_ForceUpdateValidatorStatistics' ;;
-                pkg/factory) roots='TestCreateBlocksGenerator' ;;
-                pkg/process) roots='TestNewBlocksGenerator' ;;
-                pkg/process/disabled) roots='TestBlocksGenerator' ;;
-                pkg/proxy/configs) roots='TestConfigsFetcher|TestCreateProxyConfigs|TestCopyFolderWithAllFiles|TestQualSP214NodeReplacementConfiguration|TestQualSP214LocalNodeReplacementConfiguration|TestQualSP214CommittedReplacementSums' ;;
-              esac
-              events="$receipts/$mode-${package//\//_}.json"
-              status=0
-              go test -json -count=1 -p=2 -timeout=180s "${flags[@]}" -run "^($roots)$" "./$package" > "$events" || status=$?
-              python3 - "$events" "$mode" "$package" "$roots" "$status" <<'VERIFY'
-          import collections, json, pathlib, sys
-          path, mode, package, roots, status = sys.argv[1:]
-          expected = set(roots.split('|'))
-          import_path = 'github.com/multiversx/mx-chain-simulator-go/' + package
-          runs, passes = collections.Counter(), collections.Counter()
-          terminal = []
-          children_run, children_pass = collections.Counter(), collections.Counter()
-          subtests = 0
-          invalid = int(status) != 0
-          for line in pathlib.Path(path).read_text().splitlines():
-              event = json.loads(line)
-              action, test = event.get('Action'), event.get('Test')
-              if test is not None:
-                  root = test.split('/', 1)[0]
-                  invalid |= event.get('Package') != import_path or root not in expected or action in ('fail', 'skip')
-                  if '/' in test:
-                      if action == 'run':
-                          children_run[test] += 1
-                      elif action == 'pass':
-                          children_pass[test] += 1
-                          subtests += 1
-                  elif action == 'run':
-                      runs[test] += 1
-                  elif action == 'pass':
-                      passes[test] += 1
-              elif event.get('Package') == import_path and action in ('pass', 'fail', 'skip'):
-                  terminal.append(action)
-          wanted = collections.Counter({root: 1 for root in expected})
-          invalid |= runs != wanted or passes != wanted or terminal != ['pass']
-          invalid |= children_run != children_pass or any(n != 1 for n in children_pass.values())
-          print(f'{mode} {package}: {sum(passes.values())}/{len(expected)} roots, {subtests} subtest passes')
-          if invalid:
-              raise SystemExit('ordinary unit checks failed or selected root census did not match')
-          VERIFY
-            done
+            events="$receipts/$mode.json"
+            status=0
+            go test -json -count=1 -p=2 -timeout=180s "${flags[@]}" ./... > "$events" || status=$?
+            python3 qualification/sp214/verify_ordinary.py "$events" "$status"
           done
           OFFLINE
       - name: Verify no tracked or untracked repository files changed
@@ -138,3 +91,107 @@ jobs:
           set -euo pipefail
           git diff --exit-code -- go.mod go.sum
           test -z "$(git status --porcelain --untracked-files=all)"
+
+  historical-source-qualification:
+    # Input-bound metadata and local fixture qualification; not FINAL-1.
+    if: github.repository == 'xorewa/mx-chain-simulator-go'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: '-mod=readonly'
+      GOMAXPROCS: '2'
+      CGO_ENABLED: '1'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'https://proxy.golang.org'
+      GONOPROXY: 'none'
+      GOSUMDB: 'sum.golang.org'
+      GONOSUMDB: 'none'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: simulator
+          persist-credentials: false
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        with:
+          go-version: '1.26.11'
+          check-latest: false
+          cache: false
+      # Read-only source acquisition, before the offline qualification. The
+      # committed historical lock independently validates all three identities.
+      - name: Acquire historical node source
+        id: fixture-node
+        continue-on-error: true
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: xorewa/mx-chain-go
+          ref: 558fabe3ea6272a2e99c4333db6d3397cf26650d
+          path: fixtures/node
+          persist-credentials: false
+      - name: Acquire historical common source
+        id: fixture-common
+        continue-on-error: true
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: xorewa/mx-chain-vm-common-go
+          ref: 65fdfdd8ff11f6b98489b60efd35e9c682979dd0
+          path: fixtures/common
+          persist-credentials: false
+      - name: Acquire historical proxy source
+        id: fixture-proxy
+        continue-on-error: true
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: multiversx/mx-chain-proxy-go
+          ref: 1d2aeee78423ea77b66ca7182445fb94115e6c4b
+          path: fixtures/proxy
+          persist-credentials: false
+      - name: Resolve committed dependency locks before offline qualification
+        id: dependency-fixtures
+        if: steps.fixture-node.outcome == 'success' && steps.fixture-common.outcome == 'success' && steps.fixture-proxy.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          for module in simulator fixtures/node fixtures/common; do
+            (cd "$module" && go mod download && go mod verify && git diff --exit-code -- go.mod go.sum)
+          done
+      - name: Historical qualification normal and race; FINAL-1 explicitly not run
+        if: always()
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+          FIXTURE_NODE_OUTCOME: ${{ steps.fixture-node.outcome }}
+          FIXTURE_COMMON_OUTCOME: ${{ steps.fixture-common.outcome }}
+          FIXTURE_PROXY_OUTCOME: ${{ steps.fixture-proxy.outcome }}
+          DEPENDENCY_FIXTURES_OUTCOME: ${{ steps.dependency-fixtures.outcome }}
+        run: |
+          set -euo pipefail
+          status=0
+          if [[ "$FIXTURE_NODE_OUTCOME" != success || "$FIXTURE_COMMON_OUTCOME" != success || "$FIXTURE_PROXY_OUTCOME" != success || "$DEPENDENCY_FIXTURES_OUTCOME" != success ]]; then
+            mkdir -p "$RUNNER_TEMP/sp214-qualification"
+            echo '{"status":"NOT RUN","reason":"exact fixture acquisition or dependency verification did not succeed","final_1":"NOT RUN"}' > "$RUNNER_TEMP/sp214-qualification/summary.json"
+            status=77
+          else
+            unshare --user --map-current-user --net -- python3 simulator/qualification/sp214/run.py \
+              --fixtures fixtures --simulator-commit "$GITHUB_SHA" \
+              --results "$RUNNER_TEMP/sp214-qualification" || status=$?
+          fi
+          if [[ "$status" == 77 ]]; then
+            echo 'Historical source qualification: NOT RUN (missing exact inputs)' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$status" != 0 ]]; then
+            echo 'Historical source qualification: FAIL' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Historical source qualification: PASS (not FINAL-1)' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo 'FINAL-1 three oracle cases: NOT RUN' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Retain exact qualification outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sp214-historical-qualification
+          path: ${{ runner.temp }}/sp214-qualification/
+          if-no-files-found: warn

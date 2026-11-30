@@ -1,0 +1,6 @@
+go 1.26.11
+
+use @SIMULATOR@
+
+replace github.com/multiversx/mx-chain-go => @NODE@
+replace github.com/multiversx/mx-chain-vm-common-go => @COMMON@

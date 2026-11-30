@@ -1,0 +1,76 @@
+//go:build drwa_qualification
+
+package configs
+
+import (
+	"github.com/stretchr/testify/require"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestQualSP214NativeSelectionControls(t *testing.T) {
+	inputs, err := qualSP214AdmitCaseInputs()
+	require.NoError(t, err)
+	node, err := qualSP214ReadModules(inputs.node, inputs.nodeWork, qualSP214NativeModules...)
+	require.NoError(t, err)
+	common := os.Getenv("SP214_COMMON_COMMIT")
+	require.NoError(t, qualSP214CheckNativeSelection(inputs.node, common, inputs.modules, node))
+
+	t.Run("different node directory", func(t *testing.T) {
+		require.ErrorContains(t, qualSP214CheckNativeSelection(t.TempDir(), common, inputs.modules, node),
+			"effective node differs from admitted config source")
+	})
+	t.Run("workspaces disagree", func(t *testing.T) {
+		other := qualSP214CopyModules(node)
+		vm := other[qualSP214VMModule].effective()
+		vm.Dir = t.TempDir()
+		other[qualSP214VMModule] = qualSP214Module{Path: qualSP214VMModule, Replace: &vm}
+		require.ErrorContains(t, qualSP214CheckNativeSelection(inputs.node, common, inputs.modules, other),
+			"effective native graph disagrees for "+qualSP214VMModule)
+	})
+	t.Run("both workspaces name a different VM version", func(t *testing.T) {
+		other := qualSP214CopyModules(inputs.modules)
+		vm := other[qualSP214VMModule].effective()
+		vm.Version = "v0.0.0"
+		other[qualSP214VMModule] = qualSP214Module{Path: qualSP214VMModule, Replace: &vm}
+		require.ErrorContains(t, qualSP214CheckNativeSelection(inputs.node, common, other, other),
+			"VM must be the admitted versioned module")
+	})
+}
+
+func TestQualSP214ExecutableIdentityControls(t *testing.T) {
+	inputs, err := qualSP214AdmitCaseInputs()
+	require.NoError(t, err)
+	executable, err := os.Executable()
+	require.NoError(t, err)
+
+	t.Run("different linked Go source", func(t *testing.T) {
+		other := qualSP214CopyModules(inputs.modules)
+		node := other[qualSP214NodeModule]
+		replacement := node.effective()
+		replacement.Dir = t.TempDir()
+		node.Replace = &replacement
+		other[qualSP214NodeModule] = node
+		_, err := qualSP214CheckExecutable(executable, other, qualSP214ReadMappings)
+		require.ErrorContains(t, err, "compiled test source differs for "+qualSP214NodeModule)
+	})
+	t.Run("missing mapping observation", func(t *testing.T) {
+		// No changes to the executable, loaded library, or process.
+		_, err := qualSP214CheckExecutable(executable, inputs.modules, func() ([]byte, error) { return nil, nil })
+		require.ErrorContains(t, err, "admitted native VM library is not mapped")
+	})
+	t.Run("different RUNPATH library", func(t *testing.T) {
+		library := filepath.Join(inputs.modules[qualSP214VMModule].effective().Dir, "wasmer2", qualSP214VMLibrary)
+		body, err := os.ReadFile(library)
+		require.NoError(t, err)
+		other := filepath.Join(t.TempDir(), qualSP214VMLibrary)
+		require.NoError(t, os.WriteFile(other, body, 0600))
+		// The copy has identical bytes and is never mapped. The actual
+		// executable must reject the different expectation at RUNPATH,
+		// before consulting process mappings.
+		_, err = qualSP214CheckExecutableBindings(executable, inputs.modules, other,
+			os.Getenv("SP214_VM_LIBRARY_SHA256"), qualSP214ReadMappings)
+		require.ErrorContains(t, err, "compiled native RUNPATH selects a different library")
+	})
+}

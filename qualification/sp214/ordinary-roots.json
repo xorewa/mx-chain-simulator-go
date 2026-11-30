@@ -1,0 +1,79 @@
+{
+  "github.com/multiversx/mx-chain-simulator-go/cmd/chainsimulator": [
+    "TestQualSP214ConfigIdentitiesCommandAppearsInHelp",
+    "TestQualSP214ConfigIdentitiesCommandReportsOrdinaryReadFailure",
+    "TestQualSP214ConfigIdentitiesCommandReportsSelectedInputs",
+    "TestQualSP214ConfigIdentitiesCommandUsesOrdinaryDefaultSelection",
+    "TestQualSP214ConfigIdentitiesOrdinaryOverrideDecodeFailure",
+    "TestQualSP214ConfigIdentitiesOrdinaryReadFailure",
+    "TestQualSP214OrdinaryConfigIdentitySchema",
+    "TestQualSP214OrdinaryConfigLoadIsolation",
+    "TestQualSP214OrdinaryMainConfigLoader",
+    "TestQualSP214OrdinaryPortConfigDTO",
+    "TestQualSP214OrdinaryScalarConfigDTO",
+    "TestQualificationConfigsCommandIsSeparate",
+    "TestQualificationConfigsCommandValidatesArguments"
+  ],
+  "github.com/multiversx/mx-chain-simulator-go/config": [
+    "TestLoadNodeOverrideConfigs",
+    "TestNewOverrideConfigsHandler",
+    "TestOverrideConfigsHandler_ReadAll",
+    "TestQualSP214OrdinaryEmptyOverrideList",
+    "TestQualSP214OrdinaryLoggingConfigDTO"
+  ],
+  "github.com/multiversx/mx-chain-simulator-go/pkg/facade": [
+    "TestNewSimulatorFacade",
+    "TestQualSP214OrdinaryObserverFormatErrors",
+    "TestQualSP214OrdinaryObserverSnapshots",
+    "TestSimulatorFacade_AddValidatorKeys",
+    "TestSimulatorFacade_ForceChangeOfEpoch",
+    "TestSimulatorFacade_ForceChangeOfEpochError",
+    "TestSimulatorFacade_ForceChangeOfEpoch_TargetEpochLowerThanCurrentEpoch",
+    "TestSimulatorFacade_ForceUpdateValidatorStatistics",
+    "TestSimulatorFacade_GenerateBlocks",
+    "TestSimulatorFacade_GenerateBlocksUntilEpochIsReached",
+    "TestSimulatorFacade_GenerateBlocksUntilTransactionIsProcessed_CannotGenerateBlockErr",
+    "TestSimulatorFacade_GenerateBlocksUntilTransactionIsProcessed_CannotGetTxStatusInfo",
+    "TestSimulatorFacade_GenerateBlocksUntilTransactionIsProcessed_ErrPendingTransaction",
+    "TestSimulatorFacade_GenerateBlocksUntilTransactionIsProcessed_ShouldWork",
+    "TestSimulatorFacade_GetInitialWalletKeys",
+    "TestSimulatorFacade_GetObserversInfo",
+    "TestSimulatorFacade_IsInterfaceNil",
+    "TestSimulatorFacade_SetKeyValueForAddress",
+    "TestSimulatorFacade_SetStateMultiple"
+  ],
+  "github.com/multiversx/mx-chain-simulator-go/pkg/factory": [
+    "TestCreateBlocksGenerator"
+  ],
+  "github.com/multiversx/mx-chain-simulator-go/pkg/process": [
+    "TestNewBlocksGenerator"
+  ],
+  "github.com/multiversx/mx-chain-simulator-go/pkg/process/disabled": [
+    "TestBlocksGenerator"
+  ],
+  "github.com/multiversx/mx-chain-simulator-go/pkg/proxy/configs": [
+    "TestConfigsFetcher",
+    "TestCopyFolderWithAllFiles",
+    "TestCopyFolderWithAllFilesNonExistentSrc",
+    "TestCreateProxyConfigs",
+    "TestQualLanetQualificationOutputWithoutWorkingDirectory",
+    "TestQualLanetQualificationTreeUnreadable",
+    "TestQualLanetQualificationTreeUnsupportedMembers",
+    "TestQualLanetQualificationTreeWalkError",
+    "TestQualSP214CommittedReplacementSums",
+    "TestQualSP214ConcurrentFetchesKeepTheirSelectedConfigs",
+    "TestQualSP214FailedCopyDoesNotPublishPartialConfiguration",
+    "TestQualSP214FailedFetchReleasesOnlyOwnedCheckout",
+    "TestQualSP214FetchDoesNotDeleteAnotherCheckout",
+    "TestQualSP214LocalNodeReplacementConfiguration",
+    "TestQualSP214MissingCompiledDependencyDeniesFetch",
+    "TestQualSP214NativeIdentityControls",
+    "TestQualSP214NodeReplacementConfiguration",
+    "TestQualSP214PublishPreservesExistingEmptyDirectory",
+    "TestQualSP214RejectsNonDirectoryConfigTarget",
+    "TestQualSP214RelativeReplacementRefusedEvenWhenPresent",
+    "TestQualSP214TrailingTargetSeparators",
+    "TestQualificationConfigLocalTrees",
+    "TestQualificationConfigManifestAndTreeErrors"
+  ]
+}

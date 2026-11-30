@@ -696,8 +696,12 @@ github.com/xorewa/mx-chain-go v0.0.0-20261127051028-f9f87f7566cb h1:nGKCIXUxlQSt
 github.com/xorewa/mx-chain-go v0.0.0-20261127051028-f9f87f7566cb/go.mod h1:CLCoErhKNBDJvHR2MsRpJkaKrWq7nocTT3wpqN+ZEF4=
 github.com/xorewa/mx-chain-go v0.0.0-20261128162441-558fabe3ea62 h1:yIuYX7sLAKwkB9qH9cj2R9TQQOtxj2IoZp/G3NBo72A=
 github.com/xorewa/mx-chain-go v0.0.0-20261128162441-558fabe3ea62/go.mod h1:CLCoErhKNBDJvHR2MsRpJkaKrWq7nocTT3wpqN+ZEF4=
+github.com/xorewa/mx-chain-go v0.0.0-20261130185722-93a1aa90e4d8 h1:p8aWVt77SH3mAvYp/e4m7NqxMxiqPwptJ//WRsdjBng=
+github.com/xorewa/mx-chain-go v0.0.0-20261130185722-93a1aa90e4d8/go.mod h1:TV2QyTv7sNdXYqB1jBPgIVzPFltz9h3WP56rtX7frt0=
 github.com/xorewa/mx-chain-vm-common-go v0.0.0-20261121171453-65fdfdd8ff11 h1:wXchOd4x7UXBYbZtNK7wqOU9RXAjCrNr0rgmOfr014A=
 github.com/xorewa/mx-chain-vm-common-go v0.0.0-20261121171453-65fdfdd8ff11/go.mod h1:Lk2ZNxVCThYFbFhjXxy1S8PwqjcEnF7uvTQ0QvA4BbQ=
+github.com/xorewa/mx-chain-vm-common-go v0.0.0-20261130171718-f15e7a9fce70 h1:8x+Vz+xNuki97gWgvZTVDUJQAnK2gbjGxDOlvKwZ3L4=
+github.com/xorewa/mx-chain-vm-common-go v0.0.0-20261130171718-f15e7a9fce70/go.mod h1:Lk2ZNxVCThYFbFhjXxy1S8PwqjcEnF7uvTQ0QvA4BbQ=
 github.com/xrash/smetrics v0.0.0-20240521201337-686a1a2994c1/go.mod h1:Ohn+xnUBiLI6FVj/9LpzZWtj1/D6lUovWYBkxHVV3aM=
 github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78/go.mod h1:aL8wCCfTfSfmXjznFBSZNN13rSJjlIOI1fUNAtF7rmI=
 github.com/yuin/goldmark v1.1.25/go.mod h1:3hX8gzYuyVAZsxl0MRgGTJEmQBFcNTphYh9decYSb74=

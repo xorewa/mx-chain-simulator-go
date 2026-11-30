@@ -1,0 +1,5 @@
+go 1.26.11
+
+use @NODE@
+
+replace github.com/multiversx/mx-chain-vm-common-go => @COMMON@

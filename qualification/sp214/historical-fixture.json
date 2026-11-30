@@ -1,0 +1,17 @@
+{
+  "scope": "historical source-bound ordinary qualification, not FINAL-1 or a selected final baseline",
+  "toolchain": "go1.26.11",
+  "sources": {
+    "node": {"directory": "node", "commit": "558fabe3ea6272a2e99c4333db6d3397cf26650d"},
+    "common": {"directory": "common", "commit": "65fdfdd8ff11f6b98489b60efd35e9c682979dd0"},
+    "proxy": {"directory": "proxy", "commit": "1d2aeee78423ea77b66ca7182445fb94115e6c4b"}
+  },
+  "vm_module": "github.com/multiversx/mx-chain-vm-go",
+  "vm_version": "v1.5.52",
+  "vm_library": "wasmer2/libvmexeccapi.so",
+  "vm_library_sha256": "1fca572eca122cabb5bab02d0082483042cbd6fa653c839ff064fdc1a59cc6b6",
+  "workspace_sums": {
+    "node": "e6d0c624ee9c99048263c0daf6b4d42a1fa350117376cbe32e39db2f5a9c4ef9",
+    "simulator": "67a0341d9fb641ad92a62d222384e11c4e923a54e7f0019a174ab3017b2984d2"
+  }
+}
