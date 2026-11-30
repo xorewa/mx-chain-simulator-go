@@ -76,6 +76,30 @@ def committed_hash1(root, commit, env):
     return 'h1:' + base64.b64encode(hashlib.sha256(combined).digest()).decode()
 
 
+def render_workspaces(result_dir, inputs, lock):
+    workdir = result_dir / 'workspace'
+    workdir.mkdir()
+    values = {'NODE': inputs['node'], 'COMMON': inputs['common'], 'SIMULATOR': ROOT}
+    workspaces = {}
+    for name in ('node', 'simulator'):
+        template = (HERE / (name + '.work.template')).read_text()
+        for key, path in values.items():
+            # The committed fixture names and templates are portable.
+            # Render resolved absolute paths only in the temporary workspace:
+            # Go records replacements in CLI build metadata verbatim, and
+            # the existing identity assertion requires the actual source.
+            template = template.replace('@' + key + '@', json.dumps(str(path)))
+        work = workdir / (name + '.work')
+        work.write_text(template)
+        sum_fixture = HERE / (name + '.work.sum.fixture')
+        if sha(sum_fixture) != lock['workspace_sums'][name]:
+            raise RuntimeError('committed workspace sum fixture differs: ' + name)
+        sums = Path(str(work) + '.sum')
+        shutil.copyfile(sum_fixture, sums)
+        workspaces[name] = (work, sums)
+    return workspaces
+
+
 def verify_events(path, returncode):
     roots, root_passes, children, child_passes = (collections.Counter() for _ in range(4))
     terminals = []
@@ -149,26 +173,7 @@ def main():
                   for name, val in lock['sources'].items()}
         for name, val in lock['sources'].items():
             check_checkout(inputs[name], val['commit'], env)
-        workdir = result_dir / 'workspace'
-        workdir.mkdir()
-        values = {'NODE': inputs['node'], 'COMMON': inputs['common'], 'SIMULATOR': ROOT}
-        workspaces = {}
-        for name in ('node', 'simulator'):
-            template = (HERE / (name + '.work.template')).read_text()
-            for key, path in values.items():
-                # The committed fixture names and templates are portable.
-                # Render resolved absolute paths only in the temporary workspace:
-                # Go records replacements in CLI build metadata verbatim, and
-                # the existing identity assertion requires the actual source.
-                template = template.replace('@' + key + '@', json.dumps(str(path)))
-            work = workdir / (name + '.work')
-            work.write_text(template)
-            sum_fixture = HERE / (name + '.work.sum.fixture')
-            if sha(sum_fixture) != lock['workspace_sums'][name]:
-                raise RuntimeError('committed workspace sum fixture differs: ' + name)
-            sums = Path(str(work) + '.sum')
-            shutil.copyfile(sum_fixture, sums)
-            workspaces[name] = (work, sums)
+        workspaces = render_workspaces(result_dir, inputs, lock)
         initial_hashes = {str(path): sha(path) for pair in workspaces.values() for path in pair}
         for name, pair in workspaces.items():
             cwd = inputs['node'] if name == 'node' else ROOT

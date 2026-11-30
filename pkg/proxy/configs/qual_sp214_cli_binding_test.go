@@ -58,6 +58,10 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 	require.NoError(t, qualSP214CheckCaseOracle())
 	inputs, admissionErr := qualSP214AdmitCaseInputs()
 	require.NoError(t, admissionErr)
+	expected := qualSP214LoadPublicExpectedOracle(t)
+	require.NotNil(t, expected.CompiledCLIConfig)
+	qualSP214RequirePublicAcquisitionExpected(t, expected.CompiledCLIConfig.Acquisition)
+	qualSP214RequirePublicConfigExpected(t, expected.CompiledCLIConfig.InProcess)
 	proxySource, err := qualSP214AdmitProxySource(inputs)
 	require.NoError(t, err)
 	binary, info := qualSP214BuildBoundCLI(t, inputs)
@@ -83,6 +87,7 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 	qualSP214RunCLICommand(t, 10*time.Second, root, env, binary, "--config", cfgPath, "--node-override-config", overridePath, "--node-configs", target, "--proxy-configs", proxy, "--fetch-configs-and-close")
 	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, target))
 	require.NoError(t, proxySource.admitConfigs(proxy))
+	qualSP214AssertPublicAcquisitionExpected(t, expected.CompiledCLIConfig.Acquisition, target, proxy, cfgPath, overridePath)
 	// Legacy fetch-and-exit accepts caller-supplied existing directories, and
 	// skip-download deliberately does no fetching. Neither may admit a case:
 	// the mandatory pre-case gate must reject their substituted bodies first.
@@ -145,4 +150,6 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 	require.Equal(t, want, output.Configs.GeneralConfig.VirtualMachine.Execution.WasmVMVersions)
 	require.Equal(t, want, output.Configs.GeneralConfig.VirtualMachine.Querying.WasmVMVersions)
 	require.NotEmpty(t, output.GasScheduleFilename)
+	qualSP214AssertPublicConfigExpected(t, expected.CompiledCLIConfig.InProcess, output.Configs.GeneralConfig,
+		output.Configs.ConfigurationPathsHolder.GasScheduleDirectoryName, output.GasScheduleFilename)
 }

@@ -15,3 +15,10 @@ unshare --user --map-current-user --net -- python3 qualification/sp214/run.py \
 The runner verifies every input before executing eight existing historical metadata and local fixture roots, in normal and race modes. It retains raw events, workspace inputs, graph identities and a status record with exact root/subtest totals. Absent inputs return exit 77 and **NOT RUN**; mismatched inputs, failed assertions, skipped roots and incomplete output return nonzero **FAIL**. A pass requires all eight roots and all child events to pass in both modes. CI uses the same runner and does not convert a missing-input result into a successful qualification job.
 
 The three FINAL-1 cases (selected runtime configuration, compiled CLI configuration binding and native factory live-state assembly) remain explicit **NOT RUN** in every historical qualification record. They retain their original oracle/input checks, and this runner neither synthesizes the oracle nor starts native assembly. Admission of the final tuple and its independent case oracle remain separate obligations.
+
+The hosted pre-offline dependency step also prepares the exact historical
+workspace module graph and compile-time package dependencies using
+`prepare_cache.py`. It executes no qualification or test and retains separate
+preparation receipts. The qualification runner still requires an isolated
+loopback-only network namespace and validates its own independently rendered
+workspace locks before any selected historical check.

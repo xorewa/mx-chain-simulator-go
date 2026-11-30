@@ -21,6 +21,9 @@ func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
 	require.NoError(t, qualSP214CheckCaseOracle())
 	inputs, admissionErr := qualSP214AdmitCaseInputs()
 	require.NoError(t, admissionErr)
+	expected := qualSP214LoadPublicExpectedOracle(t)
+	require.NotNil(t, expected.SelectedNodeConfig)
+	qualSP214RequirePublicConfigExpected(t, *expected.SelectedNodeConfig)
 	source := inputs.node
 	source, err := filepath.Abs(source)
 	require.NoError(t, err)
@@ -42,5 +45,7 @@ func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
 	require.Equal(t, original.Marshalizer, output.Configs.GeneralConfig.Marshalizer)
 	require.False(t, output.Configs.GeneralConfig.GeneralSettings.StartInEpochEnabled)
 	require.NotEmpty(t, output.GasScheduleFilename)
+	qualSP214AssertPublicConfigExpected(t, *expected.SelectedNodeConfig, output.Configs.GeneralConfig,
+		output.Configs.ConfigurationPathsHolder.GasScheduleDirectoryName, output.GasScheduleFilename)
 	t.Logf("native_factory=%s vm=%+v gas=%s", codeFile, output.Configs.GeneralConfig.VirtualMachine, output.GasScheduleFilename)
 }

@@ -65,6 +65,7 @@
     "TestQualSP214FailedCopyDoesNotPublishPartialConfiguration",
     "TestQualSP214FailedFetchReleasesOnlyOwnedCheckout",
     "TestQualSP214FetchDoesNotDeleteAnotherCheckout",
+    "TestQualSP214IndependentPublicOracleComparatorPositiveFixture",
     "TestQualSP214LocalNodeReplacementConfiguration",
     "TestQualSP214MissingCompiledDependencyDeniesFetch",
     "TestQualSP214NativeIdentityControls",

@@ -158,6 +158,12 @@ jobs:
           for module in simulator fixtures/node fixtures/common; do
             (cd "$module" && go mod download && go mod verify && git diff --exit-code -- go.mod go.sum)
           done
+          # The historical local-replacement workspaces select a different
+          # graph than the individual module roots above. Warm the exact graph
+          # and compile-time package dependencies without executing any test.
+          PYTHONDONTWRITEBYTECODE=1 python3 simulator/qualification/sp214/prepare_cache.py \
+            --fixtures fixtures --simulator-commit "$GITHUB_SHA" \
+            --results "$RUNNER_TEMP/sp214-cache-preparation"
       - name: Historical qualification normal and race; FINAL-1 explicitly not run
         if: always()
         env:
@@ -194,4 +200,11 @@ jobs:
         with:
           name: sp214-historical-qualification
           path: ${{ runner.temp }}/sp214-qualification/
+          if-no-files-found: warn
+      - name: Retain exact cache preparation outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sp214-historical-cache-preparation
+          path: ${{ runner.temp }}/sp214-cache-preparation/
           if-no-files-found: warn
