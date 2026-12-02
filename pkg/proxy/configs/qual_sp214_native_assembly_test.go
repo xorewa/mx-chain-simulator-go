@@ -232,13 +232,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		}
 		return views
 	}
-	type headerView struct {
-		Hash, Root   []byte
-		Nonce, Round uint64
-		Epoch        uint32
-		Present      bool
-	}
-	capture := func() ([]g1703View, []headerView) {
+	capture := func() ([]g1703View, []g1703HeaderView) {
 		t.Helper()
 		views := make([]g1703View, len(stores))
 		for i, store := range stores {
@@ -246,13 +240,13 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 			require.NoError(t, e)
 			views[i] = g1703View{Root: bytes.Clone(root), Journal: store.JournalLen()}
 		}
-		headers := make([]headerView, len(shardIDs))
+		headers := make([]g1703HeaderView, len(shardIDs))
 		for i, shard := range shardIDs {
 			chain := simulator.GetNodeHandler(shard).GetChainHandler()
 			h := chain.GetCurrentBlockHeader()
 			headers[i].Hash = bytes.Clone(chain.GetCurrentBlockHeaderHash())
 			if h != nil {
-				headers[i] = headerView{headers[i].Hash, bytes.Clone(h.GetRootHash()), h.GetNonce(), h.GetRound(), h.GetEpoch(), true}
+				headers[i] = g1703HeaderView{headers[i].Hash, bytes.Clone(h.GetRootHash()), h.GetNonce(), h.GetRound(), h.GetEpoch(), true}
 			}
 		}
 		return views, headers
@@ -266,6 +260,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 			require.NoError(t, g1703CompareView(snapshots[i], views[i]), "live store %d", i)
 		}
 		require.Equal(t, headerSnapshots, headers, "committed block identity changed")
+		require.NoError(t, g1703CompareHeaders(headerSnapshots, headers))
 		currentRecords := recordCapture()
 		for i := range currentRecords {
 			require.NoError(t, g1703CompareRecord(records[i], currentRecords[i]), "shard %d %s", targets[i].shard, targets[i].name)

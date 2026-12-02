@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -191,4 +192,43 @@ func TestG1703RecordComparator(t *testing.T) {
 			require.EqualError(t, g1703CompareRecord(before, after), expected)
 		})
 	}
+}
+
+// Direct block identity uses the independently captured current header, not
+// the query response. Controls below perturb only synthetic observations.
+type g1703HeaderView struct {
+	Hash, Root   []byte
+	Nonce, Round uint64
+	Epoch        uint32
+	Present      bool
+}
+
+func g1703CompareHeaders(before, after []g1703HeaderView) error {
+	if !reflect.DeepEqual(before, after) {
+		return fmt.Errorf("committed block identity changed")
+	}
+	return nil
+}
+
+func TestG1703HeaderComparator(t *testing.T) {
+	before := []g1703HeaderView{{Hash: []byte("synthetic hash"), Root: []byte("synthetic root"), Nonce: 4, Round: 5, Epoch: 6, Present: true}}
+	require.NoError(t, g1703CompareHeaders(before, before))
+	for _, tc := range []struct {
+		name    string
+		perturb func(*g1703HeaderView)
+	}{
+		{"hash", func(v *g1703HeaderView) { v.Hash = []byte("other synthetic hash") }},
+		{"root", func(v *g1703HeaderView) { v.Root = []byte("other synthetic root") }},
+		{"nonce", func(v *g1703HeaderView) { v.Nonce++ }},
+		{"round", func(v *g1703HeaderView) { v.Round++ }},
+		{"epoch", func(v *g1703HeaderView) { v.Epoch++ }},
+		{"presence", func(v *g1703HeaderView) { v.Present = false }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			after := append([]g1703HeaderView(nil), before...)
+			tc.perturb(&after[0])
+			require.EqualError(t, g1703CompareHeaders(before, after), "committed block identity changed")
+		})
+	}
+	require.EqualError(t, g1703CompareHeaders(before, nil), "committed block identity changed")
 }
