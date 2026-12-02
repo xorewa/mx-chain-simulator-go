@@ -184,7 +184,11 @@ func TestG1703RecordComparator(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			after := before
 			tc.perturb(&after)
-			require.ErrorContains(t, g1703CompareRecord(before, after), "live "+tc.name+" differs")
+			expected := "live " + tc.name + " differs"
+			if tc.name == "account bytes" {
+				expected = "live account bytes differ"
+			}
+			require.EqualError(t, g1703CompareRecord(before, after), expected)
 		})
 	}
 }
