@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"fmt"
 	apiData "github.com/multiversx/mx-chain-core-go/data/api"
 	"io/fs"
 	"math/big"
@@ -164,6 +165,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 	// live state or be credited as a successful simulation before that step.
 	shardIDs := g1703Expected[[]uint32](t, model, "shared_configuration.shard_ids")
 	stores := []state.AccountsAdapter{}
+	wrapperIDs := map[uintptr]bool{}
 	for _, shard := range shardIDs {
 		handler := simulator.GetNodeHandler(shard)
 		require.NotNil(t, handler)
@@ -177,8 +179,13 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.Len(t, eligible, g1703Expected[int](t, model, "shared_configuration.validators_"+suffix))
 		require.Len(t, waiting, g1703Expected[int](t, model, "shared_configuration.waiting_"+suffix))
 		stores = append(stores, handler.GetStateComponents().AccountsAdapter(), handler.GetStateComponents().PeerAccounts())
+		for _, id := range g1703WrapperIdentity(t, handler.GetProcessComponents().APITransactionEvaluator(), handler.GetStateComponents().AccountsAdapterAPI(), handler.GetStateComponents().PeerAccounts(), shard == core.MetachainShardId) {
+			require.False(t, wrapperIDs[id], "independent factory wrapper identity")
+			wrapperIDs[id] = true
+		}
 	}
 	require.Len(t, stores, g1703Expected[int](t, model, "isolation.live_user_and_peer_store_count"))
+	require.Len(t, wrapperIDs, len(shardIDs)+1)
 	wallets := simulator.GetInitialWalletKeys().BalanceWallets
 	receiverFor := func(shard uint32) []byte {
 		sender := wallets[shard].Address.Bytes
@@ -267,6 +274,29 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		records = currentRecords
 		snapshots, headerSnapshots = views, headers
 	}
+	observe := g1703CoverageObserver(t, inputs.node)
+	beforeMethods := observe()
+	phase := func(label string, saveExpected bool, singleWrapper bool) {
+		t.Helper()
+		after := observe()
+		delta := g1703CountDelta(t, beforeMethods, after)
+		for _, method := range []string{"SaveAccount", "RemoveAccount", "Commit", "RevertToSnapshot"} {
+			require.False(t, g1703Expected[bool](t, model, "isolation.wrapper_mutators."+method+".underlying_database_write"))
+			if method != "SaveAccount" || !saveExpected {
+				// A case that does not reach a method receives no execution credit.
+				if delta[method] == 0 {
+					t.Logf("%s %s: not called (zero native entry count)", label, method)
+				} else {
+					t.Logf("%s %s: %d entries; live checkpoint unchanged", label, method, delta[method])
+				}
+			}
+		}
+		if saveExpected {
+			require.Positive(t, delta["SaveAccount"], label)
+		}
+		t.Logf("%s: native method entries=%v, single-wrapper phase=%t", label, delta, singleWrapper)
+		beforeMethods = after
+	}
 	beforeNode := simulator.GetNodeHandler(0)
 	beforeStore := beforeNode.GetStateComponents().AccountsAdapter()
 	beforeSender := wallets[0].Address.Bytes
@@ -282,6 +312,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 	require.Contains(t, refused.FailReason, g1703Expected[string](t, model, "rejections.pre_root_shard.reason"))
 	require.Equal(t, g1703Expected[string](t, model, "rejections.pre_root_shard.status"), string(refused.Status))
 	unchanged()
+	phase("pre-root shard 0", false, true)
 	// The CLI profile reproduces main.go's per-shard system-account setup and
 	// block generation. The selected profile generates the block only.
 	setupShards := g1703Expected[[]uint32](t, model, "profiles."+profile+".cli_system_account_setup_shards")
@@ -331,6 +362,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 	}
 	snapshots, headerSnapshots = capture()
 	records = recordCapture()
+	beforeMethods = observe()
 	gasLimit := g1703Expected[uint64](t, model, "shard_dry_run.gas_limit")
 	gasPrice, ok := new(big.Int).SetString(g1703Expected[string](t, model, "shard_dry_run.gas_price"), 10)
 	require.True(t, ok)
@@ -403,6 +435,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.Equal(t, hex.EncodeToString(node.GetChainHandler().GetCurrentBlockHeaderHash()), block.Hash)
 		unchanged()
 		checkAccounts()
+		phase(fmt.Sprintf("shard %d user wrapper", shard), true, true)
 	}
 	sender := wallets[0].Address.Bytes
 	node := simulator.GetNodeHandler(0)
@@ -417,6 +450,24 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		t.Helper()
 		require.Equal(t, queryBudget, g1703Expected[uint64](t, model, path+".vm_gas_provided"))
 		require.LessOrEqual(t, g1703Expected[uint64](t, model, path+".minimum_vm_gas"), queryBudget)
+		require.Equal(t, queryBudget, g1703ResolverBudget(t, meta.GetFacadeHandler(), g1703Expected[int](t, model, "shared_configuration.query_vm_count")))
+	}
+	checkQueryResult := func(path string, code vmcommon.ReturnCode, actual string, remaining uint64) {
+		t.Helper()
+		checkQueryGas(path)
+		require.Equal(t, "query_resolver", g1703Expected[string](t, model, path+".native_return_code_surface"))
+		require.Equal(t, int(code), g1703Expected[int](t, model, path+".native_return_code_value"))
+		name := "UserError"
+		if code == vmcommon.Ok {
+			name = "Ok"
+			require.Equal(t, queryBudget-g1703Expected[uint64](t, model, path+".minimum_vm_gas"), remaining)
+		} else {
+			// Native error VMOutput does not retain the unused budget.
+			require.Zero(t, remaining)
+		}
+		require.Equal(t, name, g1703Expected[string](t, model, path+".native_return_code_name"))
+		require.Equal(t, code.String(), actual)
+		t.Logf("%s: assembled budget=%d facade return=%q remaining=%d (enum projection, not direct typed output)", path, queryBudget, actual, remaining)
 	}
 	// Wait for the actual readiness guard to open; even a rejected probe must
 	// preserve the checkpoint.
@@ -445,6 +496,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.NotNil(t, output)
 		require.Equal(t, "query_facade", g1703Expected[string](t, model, "rejections."+tc.name+".return_code_surface"))
 		require.Equal(t, vmcommon.UserError.String(), output.ReturnCode)
+		checkQueryResult("rejections."+tc.name, vmcommon.UserError, output.ReturnCode, output.GasRemaining)
 		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".return_code"), output.ReturnCode)
 		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".message"), output.ReturnMessage)
 		unchanged()
@@ -473,6 +525,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 	require.NotNil(t, output)
 	require.Equal(t, "query_facade", g1703Expected[string](t, model, queryPath+".return_code_surface"))
 	require.Equal(t, vmcommon.Ok.String(), output.ReturnCode)
+	checkQueryResult(queryPath, vmcommon.Ok, output.ReturnCode, output.GasRemaining)
 	require.Equal(t, g1703Expected[string](t, model, queryPath+".return_code"), output.ReturnCode)
 	require.Equal(t, g1703Expected[string](t, model, queryPath+".return_message"), output.ReturnMessage)
 	require.Len(t, output.ReturnData, g1703Expected[int](t, model, queryPath+".return_data_count"))
@@ -500,6 +553,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.NotNil(t, result)
 		require.Equal(t, "query_facade", g1703Expected[string](t, model, tc.path+".return_code_surface"))
 		require.Equal(t, tc.code.String(), result.ReturnCode)
+		checkQueryResult(tc.path, tc.code, result.ReturnCode, result.GasRemaining)
 		require.Equal(t, g1703Expected[string](t, model, tc.path+".return_code"), result.ReturnCode)
 		if tc.code == vmcommon.Ok {
 			expected := g1703Expected[[]string](t, model, tc.path+".return_data_utf8")
@@ -517,6 +571,8 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.Equal(t, hex.EncodeToString(meta.GetChainHandler().GetCurrentBlockHeaderHash()), block.Hash)
 		unchanged()
 	}
+
+	phase("meta facade queries", false, false)
 
 	// Ordinary read-only SystemVM operation, on the actual meta evaluator.
 	// No transaction is submitted. This asserts the modeled result and the
@@ -548,6 +604,8 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.Equal(t, peerBytes, got)
 	}
 
+	phase("meta user and peer wrappers (aggregate)", false, false)
+
 	// Two concurrent API dry runs must independently see the original nonce;
 	// native evaluator/cache locking, rather than a test mutex, owns isolation.
 	concurrentReceiver := receiverFor(0)
@@ -576,19 +634,14 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.Equal(t, g1703Expected[string](t, model, "shard_dry_run.concurrent_each_status"), string(status))
 	}
 	unchanged()
-	// The facade exposes the API string, not the private resolver's enum.
-	// The native dry-run VMOutput is checked in its actual typed surface above.
-	// No direct wrapper instrumentation is present in this candidate.
-	for _, method := range []string{"SaveAccount", "RemoveAccount", "Commit", "RevertToSnapshot"} {
-		require.False(t, g1703Expected[bool](t, model, "isolation.wrapper_mutators."+method+".underlying_database_write"))
-		t.Logf("wrapper method %s: per-wrapper invocation/non-forwarding NOT OBSERVED; no method-level credit", method)
-	}
+	phase("concurrent shard 0 user wrapper", true, true)
 	// Preserve the original argument/token rejection coverage under native
 	// activation, rather than overriding the ESDT activation epoch.
 	require.NoError(t, simulator.GenerateBlocksUntilEpochIsReached(int32(g1703Expected[uint32](t, model, "shared_configuration.esdt_enable_epoch"))))
 	require.GreaterOrEqual(t, meta.GetChainHandler().GetCurrentBlockHeader().GetEpoch(), g1703Expected[uint32](t, model, "shared_configuration.esdt_enable_epoch"))
 	snapshots, headerSnapshots = capture()
 	records = recordCapture()
+	beforeMethods = observe()
 	for _, tc := range []struct {
 		name      string
 		arguments [][]byte
@@ -601,8 +654,10 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.NotNil(t, output)
 		require.Equal(t, "query_facade", g1703Expected[string](t, model, "rejections."+tc.name+".return_code_surface"))
 		require.Equal(t, vmcommon.UserError.String(), output.ReturnCode)
+		checkQueryResult("rejections."+tc.name, vmcommon.UserError, output.ReturnCode, output.GasRemaining)
 		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".return_code"), output.ReturnCode)
 		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".message"), output.ReturnMessage)
 		unchanged()
 	}
+	phase("activated meta facade queries", false, false)
 }
