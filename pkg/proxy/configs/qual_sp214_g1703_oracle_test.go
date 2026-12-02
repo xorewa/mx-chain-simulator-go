@@ -55,7 +55,7 @@ func readG1703Oracle(path, digest string) (g1703Oracle, error) {
 	if err = dec.Decode(new(any)); err != io.EOF {
 		return nil, fmt.Errorf("unexpected trailing G17.03 model data")
 	}
-	if string(expected["schema"]) != `"sp214-g1703-expected-v2"` || string(expected["case"]) != `"G17.03"` {
+	if string(expected["schema"]) != `"sp214-g1703-expected-v3"` || string(expected["case"]) != `"G17.03"` {
 		return nil, fmt.Errorf("incorrect G17.03 model identity")
 	}
 	return expected, nil
@@ -83,8 +83,8 @@ func g1703Expected[T any](t *testing.T, model g1703Oracle, path string) T {
 
 func TestG1703OracleReaderRefusesUnboundInput(t *testing.T) {
 	// Inert parser-control fixture, not a qualification oracle.
-	body := []byte(`{"schema":"sp214-g1703-expected-v2","case":"G17.03","fixture":{"value":7}}`)
-	path := filepath.Join(t.TempDir(), "g1703-expected-v2.json")
+	body := []byte(`{"schema":"sp214-g1703-expected-v3","case":"G17.03","fixture":{"value":7}}`)
+	path := filepath.Join(t.TempDir(), "g1703-expected-v3.json")
 	digest := fmt.Sprintf("%x", sha256.Sum256(body))
 	_, err := readG1703Oracle("", digest)
 	require.ErrorContains(t, err, "missing admitted")
