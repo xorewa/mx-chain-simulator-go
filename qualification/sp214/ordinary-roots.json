@@ -61,6 +61,7 @@
     "TestQualLanetQualificationTreeUnsupportedMembers",
     "TestQualLanetQualificationTreeWalkError",
     "TestQualSP214CommittedReplacementSums",
+    "TestQualSP214ExactActiveNodePin",
     "TestQualSP214ConcurrentFetchesKeepTheirSelectedConfigs",
     "TestQualSP214FailedCopyDoesNotPublishPartialConfiguration",
     "TestQualSP214FailedFetchReleasesOnlyOwnedCheckout",
