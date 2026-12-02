@@ -179,6 +179,53 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		stores = append(stores, handler.GetStateComponents().AccountsAdapter(), handler.GetStateComponents().PeerAccounts())
 	}
 	require.Len(t, stores, g1703Expected[int](t, model, "isolation.live_user_and_peer_store_count"))
+	wallets := simulator.GetInitialWalletKeys().BalanceWallets
+	receiverFor := func(shard uint32) []byte {
+		sender := wallets[shard].Address.Bytes
+		receiver := bytes.Clone(sender)
+		receiver[0] ^= 0x80
+		require.NotEqual(t, sender, receiver)
+		require.Equal(t, shard, simulator.GetNodeHandler(shard).GetShardCoordinator().ComputeId(receiver))
+		return receiver
+	}
+	metaHandler := simulator.GetNodeHandler(core.MetachainShardId)
+	initialEligible, _, e := metaHandler.GetCoreComponents().GenesisNodesSetup().InitialNodesInfoForShard(core.MetachainShardId)
+	require.NoError(t, e)
+	require.Len(t, initialEligible, g1703Expected[int](t, model, "shared_configuration.validators_meta"))
+	key := bytes.Clone(initialEligible[0].PubKeyBytes())
+	type recordTarget struct {
+		store            state.AccountsAdapter
+		address, dataKey []byte
+		shard            uint32
+		name             string
+	}
+	targets := []recordTarget{}
+	for _, shard := range g1703Expected[[]uint32](t, model, "shard_dry_run.shards") {
+		store := simulator.GetNodeHandler(shard).GetStateComponents().AccountsAdapter()
+		targets = append(targets, recordTarget{store: store, address: wallets[shard].Address.Bytes, shard: shard, name: "sender"}, recordTarget{store: store, address: receiverFor(shard), shard: shard, name: "receiver"})
+	}
+	targets = append(targets, recordTarget{store: metaHandler.GetStateComponents().PeerAccounts(), address: key, shard: core.MetachainShardId, name: "peer"}, recordTarget{store: metaHandler.GetStateComponents().AccountsAdapter(), address: nativeVM.StakingSCAddress, dataKey: key, shard: core.MetachainShardId, name: "staking"})
+	recordCapture := func() []g1703RecordView {
+		t.Helper()
+		views := make([]g1703RecordView, len(targets))
+		for i, target := range targets {
+			acc, e := target.store.GetExistingAccount(target.address)
+			if e == state.ErrAccNotFound && target.name == "receiver" {
+				continue
+			}
+			require.NoError(t, e, "shard %d %s", target.shard, target.name)
+			bytesValue, e := simulator.GetNodeHandler(target.shard).GetCoreComponents().InternalMarshalizer().Marshal(acc)
+			require.NoError(t, e)
+			views[i] = g1703RecordView{Present: true, AccountBytes: bytes.Clone(bytesValue)}
+			if target.dataKey != nil {
+				data, _, e := acc.(state.UserAccountHandler).RetrieveValue(target.dataKey)
+				require.NoError(t, e)
+				require.NotEmpty(t, data)
+				views[i].DataValue = bytes.Clone(data)
+			}
+		}
+		return views
+	}
 	type headerView struct {
 		Hash, Root   []byte
 		Nonce, Round uint64
@@ -205,6 +252,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		return views, headers
 	}
 	snapshots, headerSnapshots := capture()
+	records := recordCapture()
 	unchanged := func() {
 		t.Helper()
 		views, headers := capture()
@@ -212,20 +260,16 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 			require.NoError(t, g1703CompareView(snapshots[i], views[i]), "live store %d", i)
 		}
 		require.Equal(t, headerSnapshots, headers, "committed block identity changed")
+		currentRecords := recordCapture()
+		for i := range currentRecords {
+			require.NoError(t, g1703CompareRecord(records[i], currentRecords[i]), "shard %d %s", targets[i].shard, targets[i].name)
+		}
+		records = currentRecords
 		snapshots, headerSnapshots = views, headers
 	}
 	beforeNode := simulator.GetNodeHandler(0)
 	beforeStore := beforeNode.GetStateComponents().AccountsAdapter()
-	wallets := simulator.GetInitialWalletKeys().BalanceWallets
 	beforeSender := wallets[0].Address.Bytes
-	receiverFor := func(shard uint32) []byte {
-		sender := wallets[shard].Address.Bytes
-		receiver := bytes.Clone(sender)
-		receiver[0] ^= 0x80
-		require.NotEqual(t, sender, receiver)
-		require.Equal(t, shard, simulator.GetNodeHandler(shard).GetShardCoordinator().ComputeId(receiver))
-		return receiver
-	}
 	beforeAccount, err := beforeStore.GetExistingAccount(beforeSender)
 	require.NoError(t, err)
 	refused, err := beforeNode.GetProcessComponents().APITransactionEvaluator().SimulateTransactionExecution(&transaction.Transaction{
@@ -286,9 +330,11 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.NotNil(t, node.GetChainHandler().GetGenesisHeader())
 	}
 	snapshots, headerSnapshots = capture()
+	records = recordCapture()
 	gasLimit := g1703Expected[uint64](t, model, "shard_dry_run.gas_limit")
 	gasPrice, ok := new(big.Int).SetString(g1703Expected[string](t, model, "shard_dry_run.gas_price"), 10)
 	require.True(t, ok)
+	require.Equal(t, gasPrice.Uint64(), beforeNode.GetCoreComponents().EconomicsData().MinGasPrice())
 	value, ok := new(big.Int).SetString(g1703Expected[string](t, model, "shard_dry_run.value"), 10)
 	require.True(t, ok)
 	for _, shard := range g1703Expected[[]uint32](t, model, "shard_dry_run.shards") {
@@ -542,6 +588,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 	require.NoError(t, simulator.GenerateBlocksUntilEpochIsReached(int32(g1703Expected[uint32](t, model, "shared_configuration.esdt_enable_epoch"))))
 	require.GreaterOrEqual(t, meta.GetChainHandler().GetCurrentBlockHeader().GetEpoch(), g1703Expected[uint32](t, model, "shared_configuration.esdt_enable_epoch"))
 	snapshots, headerSnapshots = capture()
+	records = recordCapture()
 	for _, tc := range []struct {
 		name      string
 		arguments [][]byte

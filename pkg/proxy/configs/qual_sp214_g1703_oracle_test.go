@@ -148,3 +148,43 @@ func TestG1703ObservationComparator(t *testing.T) {
 		})
 	}
 }
+
+// A missing account is distinguishable from an existing account whose
+// serialized representation or balance happens to be empty.
+type g1703RecordView struct {
+	Present      bool
+	AccountBytes []byte
+	DataValue    []byte
+}
+
+func g1703CompareRecord(before, after g1703RecordView) error {
+	if before.Present != after.Present {
+		return fmt.Errorf("live account presence differs")
+	}
+	if !bytes.Equal(before.AccountBytes, after.AccountBytes) {
+		return fmt.Errorf("live account bytes differ")
+	}
+	if !bytes.Equal(before.DataValue, after.DataValue) {
+		return fmt.Errorf("live selected record differs")
+	}
+	return nil
+}
+
+func TestG1703RecordComparator(t *testing.T) {
+	before := g1703RecordView{Present: true, AccountBytes: []byte("synthetic account"), DataValue: []byte("synthetic record")}
+	require.NoError(t, g1703CompareRecord(before, before))
+	for _, tc := range []struct {
+		name    string
+		perturb func(*g1703RecordView)
+	}{
+		{"account presence", func(v *g1703RecordView) { v.Present = false }},
+		{"account bytes", func(v *g1703RecordView) { v.AccountBytes = []byte("other synthetic account") }},
+		{"selected record", func(v *g1703RecordView) { v.DataValue = []byte("other synthetic record") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			after := before
+			tc.perturb(&after)
+			require.ErrorContains(t, g1703CompareRecord(before, after), "live "+tc.name+" differs")
+		})
+	}
+}
