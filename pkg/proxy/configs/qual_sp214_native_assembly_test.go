@@ -4,9 +4,7 @@ package configs
 
 import (
 	"bytes"
-	"crypto/sha256"
-	nativeVM "github.com/multiversx/mx-chain-go/vm"
-	vmcommon "github.com/multiversx/mx-chain-vm-common-go"
+	"encoding/hex"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -15,37 +13,93 @@ import (
 
 	"github.com/multiversx/mx-chain-core-go/core"
 	"github.com/multiversx/mx-chain-core-go/data/transaction"
+	"github.com/multiversx/mx-chain-go/common"
 	nodeConfig "github.com/multiversx/mx-chain-go/config"
+	"github.com/multiversx/mx-chain-go/config/overridableConfig"
 	"github.com/multiversx/mx-chain-go/facade"
 	nativeSimulator "github.com/multiversx/mx-chain-go/node/chainSimulator"
 	nativeAPI "github.com/multiversx/mx-chain-go/node/chainSimulator/components/api"
 	"github.com/multiversx/mx-chain-go/process"
 	"github.com/multiversx/mx-chain-go/state"
+	nativeVM "github.com/multiversx/mx-chain-go/vm"
+	simulatorConfig "github.com/multiversx/mx-chain-simulator-go/config"
+	vmcommon "github.com/multiversx/mx-chain-vm-common-go"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/blake2b"
 )
 
 // UQ-06/G17.03: actual native factories and live-state isolation, not the
-// configuration builder alone. All identities/bounds are synthetic test inputs.
+// configuration builder alone. Both profiles use admitted configuration inputs.
 // No HTTP/P2P service, broadcast transaction, DRWA admission or restart credit.
 func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	require.NoError(t, qualSP214CheckCaseOracle())
+	require.Equal(t, "331affb9c0422d6633815547f1dc3ca81437a5842a818e4cc3a3ab6c2a7fc2f6", os.Getenv("SP214_CASE_ORACLE_SHA256"), "model-lane artifact identity; independent admission remains required")
+	model, err := readG1703Oracle(os.Getenv("SP214_CASE_ORACLE"), os.Getenv("SP214_CASE_ORACLE_SHA256"))
+	require.NoError(t, err)
+	require.Equal(t, "12b79ab5dd327a7ef8605eb0ef571715d55f3f62", g1703Expected[string](t, model, "basis.simulator"))
+	require.Equal(t, os.Getenv("SP214_NODE_COMMIT"), g1703Expected[string](t, model, "basis.node"))
+	require.Equal(t, []int{164, 165}, g1703Expected[[]int](t, model, "basis.owner_entries"))
+	require.Equal(t, "normal-offline", g1703Expected[string](t, model, "basis.mode"))
 	inputs, admissionErr := qualSP214AdmitCaseInputs()
 	require.NoError(t, admissionErr)
+	for _, profile := range []string{"selected", "cli"} {
+		t.Run(profile, func(t *testing.T) { qualSP214G1703Profile(t, inputs, model, profile) })
+	}
+}
+
+func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703Oracle, profile string) {
+	// The selected source is unmodified; the CLI profile applies its actual
+	// default override file. REST remains disabled in this in-process harness.
+	var cfg simulatorConfig.Config
+	mainPath := filepath.Join(inputs.simulator, "cmd", "chainsimulator", "config", "config.toml")
+	if profile == "cli" {
+		_, err := qualSP214CheckFile(mainPath, g1703Expected[string](t, model, "profiles.cli.main_config_sha256"))
+		require.NoError(t, err)
+	}
+	require.NoError(t, core.LoadTomlFile(&cfg, mainPath))
+	cli := cfg.Config.Simulator
+	require.Equal(t, 3, cli.NumOfShards)
+	require.Equal(t, g1703Expected[[]uint32](t, model, "shared_configuration.shard_ids"), []uint32{0, 1, 2, core.MetachainShardId})
+	require.Equal(t, g1703Expected[int](t, model, "shared_configuration.validators_per_shard"), 1)
+	require.Equal(t, g1703Expected[int](t, model, "shared_configuration.validators_meta"), 1)
+	require.Equal(t, g1703Expected[int](t, model, "shared_configuration.initial_round"), int(cli.InitialRound))
+	require.Equal(t, g1703Expected[uint64](t, model, "shared_configuration.initial_nonce"), cli.InitialNonce)
+	require.Equal(t, g1703Expected[uint32](t, model, "shared_configuration.initial_epoch"), cli.InitialEpoch)
+	require.Equal(t, g1703Expected[int](t, model, "shared_configuration.round_duration_ms"), cli.RoundDurationInMs)
+	require.Equal(t, g1703Expected[int](t, model, "shared_configuration.supernova_round_duration_ms"), cli.SupernovaRoundDurationInMs)
+	require.Equal(t, g1703Expected[int](t, model, "shared_configuration.rounds_per_epoch"), cli.RoundsPerEpoch)
+	require.Equal(t, g1703Expected[int](t, model, "shared_configuration.supernova_rounds_per_epoch"), cli.SupernovaRoundsPerEpoch)
+	var overrides simulatorConfig.OverrideConfigs
+	if profile == "cli" {
+		var err error
+		overridePath := filepath.Join(inputs.simulator, "cmd", "chainsimulator", "config", "nodeOverrideDefault.toml")
+		_, err = qualSP214CheckFile(overridePath, g1703Expected[string](t, model, "profiles.cli.override_config_sha256"))
+		require.NoError(t, err)
+		overrides, err = simulatorConfig.NewOverrideConfigsHandler().ReadAll(overridePath)
+		require.NoError(t, err)
+	}
+	var overrideErr error
+	var effective *nodeConfig.Configs
+	chainID := g1703Expected[string](t, model, "shared_configuration.chain_id")
 	// Exercise the same effective-source copier before entering native assembly.
 	target := filepath.Join(t.TempDir(), "configs")
 	require.NoError(t, qualSP214CopyNodeConfigs(inputs, target))
+	gasRel := g1703Expected[string](t, model, "shared_configuration.gas_schedule")
+	require.Equal(t, "gasSchedules/gasScheduleV9.toml", gasRel)
+	_, err := qualSP214CheckFile(filepath.Join(target, gasRel), g1703Expected[string](t, model, "shared_configuration.gas_schedule_sha256"))
+	require.NoError(t, err)
 	args := nativeSimulator.ArgsChainSimulator{
-		TempDir: t.TempDir(), PathToInitialConfig: target, NumOfShards: 3, MinNodesPerShard: 1, MetaChainMinNodes: 1,
-		InitialRound: 7, RoundDurationInMillis: 6000, SupernovaRoundDurationInMillis: 600,
-		RoundsPerEpoch: core.OptionalUint64{HasValue: true, Value: 20}, SupernovaRoundsPerEpoch: core.OptionalUint64{HasValue: true, Value: 200},
-		ApiInterface:              nativeAPI.NewNoApiInterface(),
-		CreateBlockMaxTimePercent: 0.25,
+		TempDir: t.TempDir(), PathToInitialConfig: target,
+		NumOfShards: uint32(cli.NumOfShards), MinNodesPerShard: 1, MetaChainMinNodes: 1,
+		GenesisTimestamp: 1, InitialRound: cli.InitialRound, InitialNonce: cli.InitialNonce, InitialEpoch: cli.InitialEpoch,
+		RoundDurationInMillis: uint64(cli.RoundDurationInMs), SupernovaRoundDurationInMillis: uint64(cli.SupernovaRoundDurationInMs),
+		RoundsPerEpoch: core.OptionalUint64{HasValue: true, Value: uint64(cli.RoundsPerEpoch)}, SupernovaRoundsPerEpoch: core.OptionalUint64{HasValue: true, Value: uint64(cli.SupernovaRoundsPerEpoch)},
+		ApiInterface: nativeAPI.NewNoApiInterface(), CreateBlockMaxTimePercent: 0.25,
 		AlterConfigsFunction: func(c *nodeConfig.Configs) {
-			c.GeneralConfig.GeneralSettings.ChainID = "synthetic-sp214-native"
-			c.GeneralConfig.Hasher.Type = "sha256"
-			// Explicit synthetic ordinary-ESDT activation, not a DRWA profile or
-			// production default. The source config activates ESDT at epoch one.
-			c.EpochConfig.EnableEpochs.ESDTEnableEpoch = 0
+			if profile == "cli" {
+				overrideErr = overridableConfig.OverrideConfigValues(overrides.OverridableConfigTomlValues, c)
+			}
+			effective = c
 		},
 	}
 	for _, mode := range []string{"missing-config", "malformed-config"} {
@@ -66,6 +120,18 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	simulator, err := nativeSimulator.NewChainSimulator(args)
 	require.NoError(t, err)
 	require.NotNil(t, simulator)
+	require.NoError(t, overrideErr)
+	require.NotNil(t, effective)
+	require.Equal(t, chainID, effective.GeneralConfig.GeneralSettings.ChainID)
+	require.Equal(t, g1703Expected[string](t, model, "shared_configuration.hasher"), effective.GeneralConfig.Hasher.Type)
+	require.Equal(t, g1703Expected[bool](t, model, "shared_configuration.start_in_epoch"), effective.GeneralConfig.GeneralSettings.StartInEpochEnabled)
+	require.Equal(t, g1703Expected[uint32](t, model, "shared_configuration.esdt_enable_epoch"), effective.EpochConfig.EnableEpochs.ESDTEnableEpoch)
+	require.NotEmpty(t, effective.GeneralConfig.VirtualMachine.Execution.WasmVMVersions)
+	require.NotEmpty(t, effective.GeneralConfig.VirtualMachine.Querying.WasmVMVersions)
+	require.Equal(t, g1703Expected[string](t, model, "profiles."+profile+".execution_wasm_version"), effective.GeneralConfig.VirtualMachine.Execution.WasmVMVersions[0].Version)
+	require.Equal(t, g1703Expected[string](t, model, "profiles."+profile+".query_wasm_version"), effective.GeneralConfig.VirtualMachine.Querying.WasmVMVersions[0].Version)
+	require.Equal(t, g1703Expected[int](t, model, "shared_configuration.query_vm_count"), effective.GeneralConfig.VirtualMachine.Querying.NumConcurrentVMs)
+	require.Equal(t, g1703Expected[string](t, model, "profiles."+profile+".base_issuing_cost"), effective.SystemSCConfig.ESDTSystemSCConfig.BaseIssuingCost)
 	t.Cleanup(simulator.Close)
 	// Negative control for the actual startup boundary: the dry-run API has
 	// no current root until the CLI's empty-block prelude. It must not mutate
@@ -80,36 +146,54 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	require.NoError(t, err)
 	refused, err := beforeNode.GetProcessComponents().APITransactionEvaluator().SimulateTransactionExecution(&transaction.Transaction{
 		Nonce: beforeAccount.GetNonce(), SndAddr: bytes.Clone(beforeSender), RcvAddr: bytes.Clone(beforeSender), Value: big.NewInt(1),
-		GasPrice: beforeNode.GetCoreComponents().EconomicsData().MinGasPrice(), GasLimit: 1000000, Version: core.InitialVersionOfTransaction, ChainID: []byte("synthetic-sp214-native"),
+		GasPrice: beforeNode.GetCoreComponents().EconomicsData().MinGasPrice(), GasLimit: 1000000, Version: core.InitialVersionOfTransaction, ChainID: []byte(chainID),
 	})
 	require.NoError(t, err)
 	require.Equal(t, transaction.TxStatusFail, refused.Status)
 	require.Contains(t, refused.FailReason, state.ErrNilRootHash.Error())
+	require.Contains(t, refused.FailReason, g1703Expected[string](t, model, "rejections.pre_root_shard.reason"))
+	require.Equal(t, g1703Expected[string](t, model, "rejections.pre_root_shard.status"), string(refused.Status))
 	afterRoot, err := beforeStore.RootHash()
 	require.NoError(t, err)
-	require.Equal(t, beforeRoot, afterRoot)
-	require.Equal(t, beforeJournal, beforeStore.JournalLen())
-	// The unchanged CLI initializes one empty block before exposing simulation
-	// and query APIs. This is the same in-process prelude, not a submitted tx.
+	require.NoError(t, g1703CompareView(g1703View{Root: beforeRoot, Journal: beforeJournal}, g1703View{Root: afterRoot, Journal: beforeStore.JournalLen()}))
+	// The CLI profile reproduces main.go's per-shard system-account setup and
+	// block generation. The selected profile generates the block only.
+	setupShards := g1703Expected[[]uint32](t, model, "profiles."+profile+".cli_system_account_setup_shards")
+	if profile == "cli" {
+		require.Len(t, setupShards, cli.NumOfShards)
+		for shard := uint32(0); shard < uint32(cli.NumOfShards); shard++ {
+			require.Equal(t, shard, setupShards[shard])
+			handler := simulator.GetNodeHandler(shard)
+			require.NoError(t, handler.SetKeyValueForAddress(core.SystemAccountAddress, map[string]string{}))
+			_, err := handler.GetStateComponents().AccountsAdapter().GetExistingAccount(core.SystemAccountAddress)
+			require.NoError(t, err)
+			require.Zero(t, handler.GetStateComponents().AccountsAdapter().JournalLen())
+		}
+	} else {
+		require.Empty(t, setupShards)
+	}
+	require.Equal(t, 1, g1703Expected[int](t, model, "profiles."+profile+".generated_blocks"))
 	require.NoError(t, simulator.GenerateBlocks(1))
-	require.Len(t, simulator.GetRestAPIInterfaces(), 4)
+	require.Len(t, simulator.GetRestAPIInterfaces(), g1703Expected[int](t, model, "shared_configuration.handlers"))
 	for _, address := range simulator.GetRestAPIInterfaces() {
 		require.Equal(t, facade.DefaultRestPortOff, address)
 	}
 	probe := []byte("independent-sp214-hasher-probe")
-	expectedHash := sha256.Sum256(probe)
-	type storeView struct {
-		root    []byte
-		journal int
-	}
+	require.Equal(t, "blake2b", g1703Expected[string](t, model, "shared_configuration.hasher"))
+	expectedHash := blake2b.Sum256(probe)
+
 	stores := []state.AccountsAdapter{}
-	snapshots := []storeView{}
-	for _, shard := range []uint32{core.MetachainShardId, 0, 1, 2} {
+	snapshots := []g1703View{}
+	for _, shard := range g1703Expected[[]uint32](t, model, "shared_configuration.shard_ids") {
 		node := simulator.GetNodeHandler(shard)
 		require.NotNil(t, node)
-		require.Equal(t, "synthetic-sp214-native", node.GetCoreComponents().ChainID())
+		require.Equal(t, chainID, node.GetCoreComponents().ChainID())
 		require.Equal(t, expectedHash[:], node.GetCoreComponents().Hasher().Compute(string(probe)))
-		require.Equal(t, int64(8), node.GetCoreComponents().RoundHandler().Index())
+		require.Equal(t, g1703Expected[int64](t, model, "shared_configuration.post_prelude_round"), node.GetCoreComponents().RoundHandler().Index())
+		current := node.GetChainHandler().GetCurrentBlockHeader()
+		require.NotNil(t, current)
+		require.NotEmpty(t, current.GetRootHash())
+		require.Equal(t, g1703Expected[uint32](t, model, "shared_configuration.post_prelude_epoch"), current.GetEpoch())
 		require.NotNil(t, node.GetProcessComponents().BlockProcessor())
 		require.NotNil(t, node.GetProcessComponents().BlockchainHook())
 		require.Same(t, node.GetStateComponents().AccountsAdapter(), node.GetProcessComponents().BlockchainHook().GetAccountsAdapter())
@@ -119,16 +203,16 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 			root, e := store.RootHash()
 			require.NoError(t, e)
 			stores = append(stores, store)
-			snapshots = append(snapshots, storeView{bytes.Clone(root), store.JournalLen()})
+			snapshots = append(snapshots, g1703View{Root: bytes.Clone(root), Journal: store.JournalLen()})
 		}
 	}
+	require.Len(t, stores, g1703Expected[int](t, model, "isolation.live_user_and_peer_store_count"))
 	unchanged := func() {
 		t.Helper()
 		for i, store := range stores {
 			root, e := store.RootHash()
 			require.NoError(t, e)
-			require.Equal(t, snapshots[i].root, root)
-			require.Equal(t, snapshots[i].journal, store.JournalLen())
+			require.NoError(t, g1703CompareView(snapshots[i], g1703View{Root: root, Journal: store.JournalLen()}), "live store %d", i)
 		}
 	}
 	wallets := simulator.GetInitialWalletKeys().BalanceWallets
@@ -140,23 +224,25 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	nonce, balance := live.GetNonce(), new(big.Int).Set(live.GetBalance())
 	for _, receiver := range [][]byte{sender, wallets[1].Address.Bytes} {
 		// This is the native dry-run evaluator only: nothing is sent to a pool/network.
-		tx := &transaction.Transaction{Nonce: nonce, SndAddr: bytes.Clone(sender), RcvAddr: bytes.Clone(receiver), Value: big.NewInt(1), GasPrice: node.GetCoreComponents().EconomicsData().MinGasPrice(), GasLimit: 1000000, Version: core.InitialVersionOfTransaction, ChainID: []byte("synthetic-sp214-native")}
+		tx := &transaction.Transaction{Nonce: nonce, SndAddr: bytes.Clone(sender), RcvAddr: bytes.Clone(receiver), Value: big.NewInt(1), GasPrice: node.GetCoreComponents().EconomicsData().MinGasPrice(), GasLimit: 1000000, Version: core.InitialVersionOfTransaction, ChainID: []byte(chainID)}
 		for attempt := 0; attempt < 2; attempt++ {
 			result, e := node.GetProcessComponents().APITransactionEvaluator().SimulateTransactionExecution(tx)
 			require.NoError(t, e)
 			require.Equal(t, transaction.TxStatusSuccess, result.Status, "native refusal: %s", result.FailReason)
+			require.Equal(t, g1703Expected[string](t, model, "shard_dry_run.status"), string(result.Status))
 			require.Empty(t, result.FailReason)
 			unchanged()
 			after, e := node.GetStateComponents().AccountsAdapter().GetExistingAccount(sender)
 			require.NoError(t, e)
-			require.Equal(t, nonce, after.GetNonce())
-			require.Zero(t, balance.Cmp(after.(state.UserAccountHandler).GetBalance()))
+			require.NoError(t, g1703CompareView(g1703View{Nonce: nonce, Balance: balance.String()}, g1703View{Nonce: after.GetNonce(), Balance: after.(state.UserAccountHandler).GetBalance().String()}))
 		}
 		tx.Nonce = nonce + 1
 		denied, e := node.GetProcessComponents().APITransactionEvaluator().SimulateTransactionExecution(tx)
 		require.NoError(t, e)
 		require.Equal(t, transaction.TxStatusFail, denied.Status)
-		require.NotEmpty(t, denied.FailReason)
+		require.Equal(t, process.ErrHigherNonceInTransaction.Error(), denied.FailReason)
+		require.Equal(t, g1703Expected[string](t, model, "rejections.higher_nonce.reason"), denied.FailReason)
+		require.Equal(t, g1703Expected[string](t, model, "rejections.higher_nonce.status"), string(denied.Status))
 		unchanged()
 	}
 	// Missing query inputs reject at the actual API resolver and leave live stores
@@ -168,16 +254,80 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	_, _, err = meta.GetFacadeHandler().ExecuteSCQuery(&process.SCQuery{ScAddress: bytes.Clone(core.ESDTSCAddress)})
 	require.ErrorIs(t, err, process.ErrEmptyFunctionName)
 	unchanged()
-	for _, arguments := range [][][]byte{nil, {[]byte("SYNTHETIC-absent")}} {
-		output, _, e := meta.GetFacadeHandler().ExecuteSCQuery(&process.SCQuery{ScAddress: bytes.Clone(core.ESDTSCAddress), FuncName: "getTokenProperties", Arguments: arguments})
+	for _, tc := range []struct {
+		name      string
+		arguments [][]byte
+	}{
+		{"esdt_epoch_0_wrong_argument_count", nil}, {"esdt_epoch_0_absent_token", [][]byte{[]byte("SYNTHETIC-absent")}},
+	} {
+		output, _, e := meta.GetFacadeHandler().ExecuteSCQuery(&process.SCQuery{ScAddress: bytes.Clone(core.ESDTSCAddress), FuncName: "getTokenProperties", Arguments: tc.arguments})
 		require.NoError(t, e)
 		require.NotNil(t, output)
 		require.Equal(t, vmcommon.UserError.String(), output.ReturnCode)
-		if len(arguments) == 0 {
-			require.Equal(t, nativeVM.ErrInvalidNumOfArguments.Error(), output.ReturnMessage)
-		}
+		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".return_code"), output.ReturnCode)
+		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".message"), output.ReturnMessage)
 		unchanged()
 	}
+	// A successful ordinary read of committed genesis staking state. The
+	// expected address comes from the genesis nodes setup, not the query.
+	eligible, _, e := meta.GetCoreComponents().GenesisNodesSetup().InitialNodesInfoForShard(core.MetachainShardId)
+	require.NoError(t, e)
+	require.NotEmpty(t, eligible)
+	genesis := eligible[0]
+	peers := meta.GetStateComponents().PeerAccounts()
+	peerAccount, e := peers.GetExistingAccount(genesis.PubKeyBytes())
+	require.NoError(t, e)
+	peer, ok := peerAccount.(state.PeerAccountHandler)
+	require.True(t, ok)
+	require.Equal(t, string(common.EligibleList), peer.GetList())
+	peerBytes, e := meta.GetCoreComponents().InternalMarshalizer().Marshal(peerAccount)
+	require.NoError(t, e)
+	peerBytes = bytes.Clone(peerBytes)
+
+	queryPath := "successful_queries.staking_reward_address"
+	require.Equal(t, "getRewardAddress", g1703Expected[string](t, model, queryPath+".function"))
+	output, block, e := meta.GetFacadeHandler().ExecuteSCQuery(&process.SCQuery{ScAddress: bytes.Clone(nativeVM.StakingSCAddress), FuncName: "getRewardAddress", SameScState: true, Arguments: [][]byte{bytes.Clone(genesis.PubKeyBytes())}})
+	require.NoError(t, e)
+	require.NotNil(t, output)
+	require.Equal(t, vmcommon.Ok.String(), output.ReturnCode)
+	require.Equal(t, g1703Expected[string](t, model, queryPath+".return_code"), output.ReturnCode)
+	require.Equal(t, g1703Expected[string](t, model, queryPath+".return_message"), output.ReturnMessage)
+	require.Len(t, output.ReturnData, g1703Expected[int](t, model, queryPath+".return_data_count"))
+	require.Equal(t, "UTF-8 lowercase hexadecimal", g1703Expected[string](t, model, queryPath+".return_data_encoding"))
+	require.Equal(t, [][]byte{[]byte(hex.EncodeToString(genesis.AddressBytes()))}, output.ReturnData)
+	header := meta.GetChainHandler().GetCurrentBlockHeader()
+	require.NotNil(t, header)
+	require.Equal(t, header.GetNonce(), block.Nonce)
+	require.Equal(t, hex.EncodeToString(header.GetRootHash()), block.RootHash)
+	require.Equal(t, hex.EncodeToString(meta.GetChainHandler().GetCurrentBlockHeaderHash()), block.Hash)
+	unchanged()
+
+	// Ordinary read-only SystemVM operation, on the actual meta evaluator.
+	// No transaction is submitted. This asserts the modeled result and the
+	// observed live-store invariant, not reachability of any peer mutator.
+	metaTx := &transaction.Transaction{Nonce: nonce, SndAddr: bytes.Clone(sender), RcvAddr: bytes.Clone(nativeVM.StakingSCAddress), Value: big.NewInt(0), GasPrice: node.GetCoreComponents().EconomicsData().MinGasPrice(), GasLimit: 1000000, Version: core.InitialVersionOfTransaction, ChainID: []byte(chainID), Data: []byte("getBLSKeyStatus@" + hex.EncodeToString(genesis.PubKeyBytes()))}
+	for attempt := 0; attempt < 2; attempt++ {
+		result, e := meta.GetProcessComponents().APITransactionEvaluator().SimulateTransactionExecution(metaTx)
+		require.NoError(t, e)
+		require.NotNil(t, result)
+		require.Equal(t, transaction.TxStatusSuccess, result.Status)
+		require.Equal(t, g1703Expected[string](t, model, "meta_dry_run.status"), string(result.Status))
+		require.Equal(t, g1703Expected[string](t, model, "meta_dry_run.fail_reason"), result.FailReason)
+		require.NotNil(t, result.VMOutput)
+		require.Equal(t, g1703Expected[string](t, model, "meta_dry_run.expected_vm_return_code"), result.VMOutput.ReturnCode.String())
+		expectedData := g1703Expected[[]string](t, model, "meta_dry_run.expected_return_data_utf8")
+		require.Len(t, result.VMOutput.ReturnData, len(expectedData))
+		for i, want := range expectedData {
+			require.Equal(t, []byte(want), result.VMOutput.ReturnData[i])
+		}
+		unchanged()
+		livePeer, e := peers.GetExistingAccount(genesis.PubKeyBytes())
+		require.NoError(t, e)
+		got, e := meta.GetCoreComponents().InternalMarshalizer().Marshal(livePeer)
+		require.NoError(t, e)
+		require.Equal(t, peerBytes, got)
+	}
+
 	// Two concurrent API dry runs must independently see the original nonce;
 	// native evaluator/cache locking, rather than a test mutex, owns isolation.
 	var workers sync.WaitGroup
@@ -187,7 +337,7 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			tx := &transaction.Transaction{Nonce: nonce, SndAddr: bytes.Clone(sender), RcvAddr: bytes.Clone(wallets[1].Address.Bytes), Value: big.NewInt(1), GasPrice: node.GetCoreComponents().EconomicsData().MinGasPrice(), GasLimit: 1000000, Version: core.InitialVersionOfTransaction, ChainID: []byte("synthetic-sp214-native")}
+			tx := &transaction.Transaction{Nonce: nonce, SndAddr: bytes.Clone(sender), RcvAddr: bytes.Clone(wallets[1].Address.Bytes), Value: big.NewInt(1), GasPrice: node.GetCoreComponents().EconomicsData().MinGasPrice(), GasLimit: 1000000, Version: core.InitialVersionOfTransaction, ChainID: []byte(chainID)}
 			result, e := node.GetProcessComponents().APITransactionEvaluator().SimulateTransactionExecution(tx)
 			errors <- e
 			if result != nil {
@@ -200,7 +350,32 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	workers.Wait()
 	for i := 0; i < 2; i++ {
 		require.NoError(t, <-errors)
-		require.Equal(t, transaction.TxStatusSuccess, <-statuses)
+		status := <-statuses
+		require.Equal(t, transaction.TxStatusSuccess, status)
+		require.Equal(t, g1703Expected[string](t, model, "shard_dry_run.concurrent_each_status"), string(status))
 	}
 	unchanged()
+	// Preserve the original argument/token rejection coverage under native
+	// activation, rather than overriding the ESDT activation epoch.
+	require.NoError(t, simulator.GenerateBlocksUntilEpochIsReached(int32(g1703Expected[uint32](t, model, "shared_configuration.esdt_enable_epoch"))))
+	require.GreaterOrEqual(t, meta.GetChainHandler().GetCurrentBlockHeader().GetEpoch(), g1703Expected[uint32](t, model, "shared_configuration.esdt_enable_epoch"))
+	for i, store := range stores {
+		root, e := store.RootHash()
+		require.NoError(t, e)
+		snapshots[i] = g1703View{Root: bytes.Clone(root), Journal: store.JournalLen()}
+	}
+	for _, tc := range []struct {
+		name      string
+		arguments [][]byte
+	}{
+		{"esdt_active_wrong_argument_count", nil}, {"esdt_active_absent_token", [][]byte{[]byte("SYNTHETIC-absent")}},
+	} {
+		output, _, e := meta.GetFacadeHandler().ExecuteSCQuery(&process.SCQuery{ScAddress: bytes.Clone(core.ESDTSCAddress), FuncName: "getTokenProperties", Arguments: tc.arguments})
+		require.NoError(t, e)
+		require.NotNil(t, output)
+		require.Equal(t, vmcommon.UserError.String(), output.ReturnCode)
+		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".return_code"), output.ReturnCode)
+		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".message"), output.ReturnMessage)
+		unchanged()
+	}
 }
