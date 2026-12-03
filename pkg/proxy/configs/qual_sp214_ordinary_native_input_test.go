@@ -222,3 +222,28 @@ func TestQualSP214OrdinaryNativeSourceUnavailable(t *testing.T) {
 		})
 	}
 }
+
+// Selecting an ordinary display document instead of a numeric schedule
+// produces a normal typed-file validation error, without invoking the
+// native schedule parser or producing a typed source report.
+func TestQualSP214OrdinaryGasSourceDocumentType(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"display scalar", "label = \"compact\"\n", "ordinary gas source must contain integer tables"},
+		{"display table", "[Display]\nLabel = \"compact\"\n", "ordinary gas source entries must be nonnegative integers"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			filename := filepath.Join(t.TempDir(), "display.toml")
+			require.NoError(t, os.WriteFile(filename, []byte(tc.body), 0600))
+			got, err := loadOrdinaryGasSource(filename)
+			require.EqualError(t, err, tc.want)
+			require.Nil(t, got)
+			after, err := os.ReadFile(filename)
+			require.NoError(t, err)
+			require.Equal(t, tc.body, string(after))
+		})
+	}
+}

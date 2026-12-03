@@ -76,6 +76,7 @@
     "TestQualSP214MissingCompiledDependencyDeniesFetch",
     "TestQualSP214NativeIdentityControls",
     "TestQualSP214NodeReplacementConfiguration",
+    "TestQualSP214OrdinaryGasSourceDocumentType",
     "TestQualSP214OrdinaryNativeSourceProjection",
     "TestQualSP214OrdinaryNativeSourceUnavailable",
     "TestQualSP214OrdinaryQualificationInspectionParity",
