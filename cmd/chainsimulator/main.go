@@ -116,7 +116,7 @@ func newSimulatorApp() *cli.App {
 	}
 
 	app.Action = startChainSimulator
-	app.Commands = []cli.Command{configIdentitiesCommand(), qualificationConfigsCommand(), qualificationConfigBindingCommand()}
+	app.Commands = []cli.Command{configIdentitiesCommand(), qualificationConfigsCommand(), qualificationConfigBindingCommand(), qualificationNativeOrdinaryInputsCommand()}
 
 	return app
 }

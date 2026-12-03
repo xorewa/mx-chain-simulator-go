@@ -61,11 +61,15 @@ func InspectQualificationConfigs(info *debug.BuildInfo, manifest []byte, manifes
 	if err != nil {
 		return QualificationConfigInspection{}, err
 	}
+	return inspectionForInputs(inputs, manifestSHA256), nil
+}
+
+func inspectionForInputs(inputs qualificationConfigInputs, manifestSHA256 string) QualificationConfigInspection {
 	return QualificationConfigInspection{
 		ManifestSHA256: manifestSHA256,
 		Node:           qualificationTreeReceipt(inputs.pins.Node, len(inputs.node)),
 		Proxy:          qualificationTreeReceipt(inputs.pins.Proxy, len(inputs.proxy)),
-	}, nil
+	}
 }
 
 func qualificationTreeReceipt(pin QualificationConfigPin, count int) QualificationConfigTreeReceipt {

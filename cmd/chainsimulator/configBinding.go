@@ -105,41 +105,83 @@ func startupProjection(inputs selectedStartupInputs) ordinaryStartupProjection {
 	}
 }
 
+// qualificationBindingSelection loads the same selected app flag inputs
+// for both independent metadata-only reports.
+func qualificationBindingSelection(ctx *cli.Context) (*debug.BuildInfo, []byte, string, selectedStartupInputs, error) {
+	for _, key := range []string{"manifest", "manifest-sha256"} {
+		if ctx.String(key) == "" {
+			return nil, nil, "", selectedStartupInputs{}, fmt.Errorf("missing qualification argument %s", key)
+		}
+	}
+	raw, err := os.ReadFile(ctx.String("manifest"))
+	if err != nil {
+		return nil, nil, "", selectedStartupInputs{}, fmt.Errorf("cannot read qualification configuration manifest")
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil, nil, "", selectedStartupInputs{}, fmt.Errorf("compiled module identity unavailable")
+	}
+	inputs, err := loadSelectedStartupInputs(ctx, nil)
+	if err != nil {
+		return nil, nil, "", selectedStartupInputs{}, fmt.Errorf("cannot load selected ordinary startup inputs")
+	}
+	return info, raw, ctx.String("manifest-sha256"), inputs, nil
+}
+
+func qualificationBindingFlags() []cli.Flag {
+	return []cli.Flag{cli.StringFlag{Name: "manifest"}, cli.StringFlag{Name: "manifest-sha256"}}
+}
+
 func qualificationConfigBindingCommand() cli.Command {
 	return cli.Command{
 		Name:  "qualification-config-binding",
 		Usage: "Read-only bind independently pinned local trees and selected ordinary startup inputs; no simulator start",
-		Flags: []cli.Flag{
-			cli.StringFlag{Name: "manifest"}, cli.StringFlag{Name: "manifest-sha256"},
-		},
+		Flags: qualificationBindingFlags(),
 		Action: func(ctx *cli.Context) error {
-			for _, key := range []string{"manifest", "manifest-sha256"} {
-				if ctx.String(key) == "" {
-					return fmt.Errorf("missing qualification argument %s", key)
-				}
-			}
-			raw, err := os.ReadFile(ctx.String("manifest"))
+			info, raw, digest, inputs, err := qualificationBindingSelection(ctx)
 			if err != nil {
-				return fmt.Errorf("cannot read qualification configuration manifest")
-			}
-			info, ok := debug.ReadBuildInfo()
-			if !ok {
-				return fmt.Errorf("compiled module identity unavailable")
-			}
-			inputs, err := loadSelectedStartupInputs(ctx, nil)
-			if err != nil {
-				return fmt.Errorf("cannot load selected ordinary startup inputs")
+				return err
 			}
 			// The local trees are the very same global CLI paths which normal
 			// startup passes to its configuration fetcher and native loader.
-			// Do not fetch, copy or substitute them here.
-			trees, err := configs.InspectQualificationConfigs(info, raw, ctx.String("manifest-sha256"), inputs.nodeConfigPath, inputs.proxyConfigPath)
+			trees, err := configs.InspectQualificationConfigs(info, raw, digest, inputs.nodeConfigPath, inputs.proxyConfigPath)
 			if err != nil {
 				return fmt.Errorf("cannot bind pinned qualification configuration trees")
 			}
 			return json.NewEncoder(ctx.App.Writer).Encode(qualificationConfigBindingReport{
 				Scope: qualificationConfigBindingScope, Trees: trees, Members: inputs.members,
 				Projection: startupProjection(inputs),
+			})
+		},
+	}
+}
+
+const qualificationNativeOrdinaryScope = "ordinary typed native source inputs before simulator adjustment and override; not effective native runtime configuration or qualification acceptance"
+
+type qualificationNativeOrdinaryReport struct {
+	Scope      string                                        `json:"scope"`
+	Members    []configInputIdentity                         `json:"members"`
+	Projection ordinaryStartupProjection                     `json:"ordinary_startup_projection"`
+	Native     configs.QualificationNativeOrdinaryInspection `json:"typed_native_source"`
+}
+
+func qualificationNativeOrdinaryInputsCommand() cli.Command {
+	return cli.Command{
+		Name:  "qualification-native-ordinary-inputs",
+		Usage: "Load selected pinned ordinary source inputs with native typed loaders; no simulator start",
+		Flags: qualificationBindingFlags(),
+		Action: func(ctx *cli.Context) error {
+			info, raw, digest, inputs, err := qualificationBindingSelection(ctx)
+			if err != nil {
+				return err
+			}
+			native, err := configs.InspectQualificationNativeOrdinaryInputs(info, raw, digest, inputs.nodeConfigPath, inputs.proxyConfigPath)
+			if err != nil {
+				return fmt.Errorf("cannot load pinned ordinary native source inputs")
+			}
+			return json.NewEncoder(ctx.App.Writer).Encode(qualificationNativeOrdinaryReport{
+				Scope: qualificationNativeOrdinaryScope, Members: inputs.members,
+				Projection: startupProjection(inputs), Native: native,
 			})
 		},
 	}

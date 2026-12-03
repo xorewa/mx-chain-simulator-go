@@ -65,3 +65,13 @@ func TestQualSP214OrdinaryBindingCommandReadFailures(t *testing.T) {
 	require.ErrorContains(t, run(args...), "cannot load selected ordinary startup inputs")
 	require.Empty(t, out.String())
 }
+
+// The new typed source report is a separate metadata-only command sharing
+// the ordinary app selection, not a replacement for ordinary startup.
+func TestQualSP214OrdinaryNativeInputCommandReadFailure(t *testing.T) {
+	var out bytes.Buffer
+	app := newSimulatorApp()
+	app.Writer = &out
+	require.ErrorContains(t, app.Run([]string{"simulator", "qualification-native-ordinary-inputs"}), "missing qualification argument manifest")
+	require.Empty(t, out.String())
+}
