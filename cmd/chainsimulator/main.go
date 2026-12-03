@@ -116,36 +116,29 @@ func newSimulatorApp() *cli.App {
 	}
 
 	app.Action = startChainSimulator
-	app.Commands = []cli.Command{configIdentitiesCommand(), qualificationConfigsCommand()}
+	app.Commands = []cli.Command{configIdentitiesCommand(), qualificationConfigsCommand(), qualificationConfigBindingCommand()}
 
 	return app
 }
 
 func startChainSimulator(ctx *cli.Context) error {
-	cfg, err := loadMainConfig(ctx.GlobalString(configurationFile.Name))
+	inputs, err := loadSelectedStartupInputs(ctx, func(files []string) {
+		log.Info("using the override config files", "files", files)
+	})
 	if err != nil {
-		return fmt.Errorf("%w while loading the config file", err)
+		return err
 	}
-
-	overrideConfigsHandler := config.NewOverrideConfigsHandler()
-	overrideFiles := determineOverrideConfigFiles(ctx)
-	log.Info("using the override config files", "files", overrideFiles)
-	overrideCfg, err := overrideConfigsHandler.ReadAll(overrideFiles...)
-	if err != nil {
-		return fmt.Errorf("%w while loading the node override config files", err)
-	}
-
-	applyFlags(ctx, &cfg)
+	cfg, overrideCfg := inputs.config, inputs.overrides
 
 	fileLogging, err := initializeLogger(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("%w while initializing the logger", err)
 	}
 
-	skipDownload := ctx.GlobalBool(skipConfigsDownload.Name)
-	nodeConfigs := ctx.GlobalString(pathToNodeConfigs.Name)
-	proxyConfigs := ctx.GlobalString(pathToProxyConfigs.Name)
-	fetchConfigsAndCloseBool := ctx.GlobalBool(fetchConfigsAndClose.Name)
+	skipDownload := inputs.skipDownload
+	nodeConfigs := inputs.nodeConfigPath
+	proxyConfigs := inputs.proxyConfigPath
+	fetchConfigsAndCloseBool := inputs.fetchOnly
 	err = fetchConfigs(skipDownload, cfg, nodeConfigs, proxyConfigs)
 	if err != nil {
 		return fmt.Errorf("%w while fetching configs", err)
@@ -479,9 +472,7 @@ func fetchConfigs(skipDownload bool, cfg config.Config, nodeConfigs, proxyConfig
 }
 
 func loadMainConfig(filepath string) (config.Config, error) {
-	cfg := config.Config{}
-	err := core.LoadTomlFile(&cfg, filepath)
-
+	cfg, _, err := loadMainConfigWithIdentity(filepath)
 	return cfg, err
 }
 

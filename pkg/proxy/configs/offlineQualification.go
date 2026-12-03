@@ -31,36 +31,93 @@ type QualificationConfigManifest struct {
 	Proxy QualificationConfigPin `json:"proxy"`
 }
 
-// StageQualificationConfigs prepares both pinned local configuration trees.
-// It neither starts a simulator nor invokes the ordinary configuration fetcher.
-// The caller must independently select/admit the manifest and its SHA-256.
-func StageQualificationConfigs(info *debug.BuildInfo, manifest []byte, manifestSHA256, nodeSource, proxySource, target string) (resultErr error) {
+// QualificationConfigTreeReceipt identifies a compiled module and its
+// independently pinned local input tree without exposing paths or file values.
+type QualificationConfigTreeReceipt struct {
+	ModulePathSHA256 string `json:"module_path_sha256"`
+	ModuleVersion    string `json:"module_version"`
+	ModuleSum        string `json:"module_sum"`
+	TreeSum          string `json:"tree_sum"`
+	FileCount        int    `json:"file_count"`
+}
+
+// QualificationConfigInspection is read-only input binding, not a claim
+// that a simulator or its native configuration loader has run.
+type QualificationConfigInspection struct {
+	ManifestSHA256 string                         `json:"manifest_sha256"`
+	Node           QualificationConfigTreeReceipt `json:"node"`
+	Proxy          QualificationConfigTreeReceipt `json:"proxy"`
+}
+
+type qualificationConfigInputs struct {
+	pins        QualificationConfigManifest
+	node, proxy map[string][]byte
+}
+
+// InspectQualificationConfigs uses exactly the same independent manifest,
+// compiled module and local tree checks as staging, without creating output.
+func InspectQualificationConfigs(info *debug.BuildInfo, manifest []byte, manifestSHA256, nodeSource, proxySource string) (QualificationConfigInspection, error) {
+	inputs, err := readQualificationConfigInputs(info, manifest, manifestSHA256, nodeSource, proxySource)
+	if err != nil {
+		return QualificationConfigInspection{}, err
+	}
+	return QualificationConfigInspection{
+		ManifestSHA256: manifestSHA256,
+		Node:           qualificationTreeReceipt(inputs.pins.Node, len(inputs.node)),
+		Proxy:          qualificationTreeReceipt(inputs.pins.Proxy, len(inputs.proxy)),
+	}, nil
+}
+
+func qualificationTreeReceipt(pin QualificationConfigPin, count int) QualificationConfigTreeReceipt {
+	pathDigest := sha256.Sum256([]byte(pin.Path))
+	return QualificationConfigTreeReceipt{
+		ModulePathSHA256: hex.EncodeToString(pathDigest[:]),
+		ModuleVersion:    pin.Version,
+		ModuleSum:        pin.Sum,
+		TreeSum:          pin.TreeSum,
+		FileCount:        count,
+	}
+}
+
+func readQualificationConfigInputs(info *debug.BuildInfo, manifest []byte, manifestSHA256, nodeSource, proxySource string) (qualificationConfigInputs, error) {
+	var none qualificationConfigInputs
 	digest := sha256.Sum256(manifest)
 	if manifestSHA256 != hex.EncodeToString(digest[:]) {
-		return fmt.Errorf("qualification configuration manifest digest differs")
+		return none, fmt.Errorf("qualification configuration manifest digest differs")
 	}
 	var pins QualificationConfigManifest
 	decoder := json.NewDecoder(bytes.NewReader(manifest))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&pins); err != nil {
-		return err
+		return none, err
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return fmt.Errorf("qualification manifest must contain one document")
+		return none, fmt.Errorf("qualification manifest must contain one document")
 	}
 	if err := checkQualificationModule(info, "github.com/multiversx/mx-chain-go", pins.Node); err != nil {
-		return err
+		return none, err
 	}
 	if err := checkQualificationModule(info, "github.com/multiversx/mx-chain-proxy-go", pins.Proxy); err != nil {
-		return err
+		return none, err
 	}
 	node, err := readPinnedQualificationTree(nodeSource, pins.Node.TreeSum)
 	if err != nil {
-		return fmt.Errorf("node configuration: %w", err)
+		return none, fmt.Errorf("node configuration: %w", err)
 	}
 	proxy, err := readPinnedQualificationTree(proxySource, pins.Proxy.TreeSum)
 	if err != nil {
-		return fmt.Errorf("proxy configuration: %w", err)
+		return none, fmt.Errorf("proxy configuration: %w", err)
+	}
+	return qualificationConfigInputs{pins: pins, node: node, proxy: proxy}, nil
+}
+
+// StageQualificationConfigs prepares both pinned local configuration trees.
+// It neither starts a simulator nor invokes the ordinary configuration fetcher.
+// The caller must independently select/admit the manifest and its SHA-256.
+func StageQualificationConfigs(info *debug.BuildInfo, manifest []byte, manifestSHA256, nodeSource, proxySource, target string) (resultErr error) {
+	inputs, err := readQualificationConfigInputs(info, manifest, manifestSHA256, nodeSource, proxySource)
+	if err != nil {
+		return err
 	}
 	// Reserve only a fresh output root; never replace an existing directory or
 	// modify either input tree.
@@ -79,7 +136,7 @@ func StageQualificationConfigs(info *debug.BuildInfo, manifest []byte, manifestS
 	for _, role := range []struct {
 		name  string
 		files map[string][]byte
-	}{{"node", node}, {"proxy", proxy}} {
+	}{{"node", inputs.node}, {"proxy", inputs.proxy}} {
 		root := filepath.Join(target, role.name)
 		if err = os.Mkdir(root, 0700); err != nil {
 			return err
