@@ -32,6 +32,12 @@ func loadMainConfigWithIdentity(path string) (config.Config, config.TOMLFileIden
 // The read-only command uses precisely the same loader without initializing
 // logging, fetching configuration, creating nodes or invoking their loader.
 func loadSelectedStartupInputs(ctx *cli.Context, onOverrides func([]string)) (selectedStartupInputs, error) {
+	// A command context has its own flag set. Startup options are defined
+	// on the app, so use its context for both explicit flag detection and
+	// values, just as the normal top-level Action does.
+	if ctx.Parent() != nil {
+		ctx = ctx.Parent()
+	}
 	cfg, main, err := loadMainConfigWithIdentity(ctx.GlobalString(configurationFile.Name))
 	if err != nil {
 		return selectedStartupInputs{}, fmt.Errorf("%w while loading the config file", err)

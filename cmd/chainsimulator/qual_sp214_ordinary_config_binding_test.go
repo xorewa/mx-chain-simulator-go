@@ -61,7 +61,7 @@ log-file-prefix = "sample-display"
 
 	app := newSimulatorApp()
 	calls := 0
-	app.Action = func(ctx *cli.Context) error {
+	check := func(ctx *cli.Context) error {
 		calls++
 		var observed []string
 		inputs, err := loadSelectedStartupInputs(ctx, func(files []string) {
@@ -80,8 +80,17 @@ log-file-prefix = "sample-display"
 		require.Equal(t, filepath.Join("local", "proxy"), inputs.proxyConfigPath)
 		return nil
 	}
-	require.NoError(t, app.Run([]string{"simulator", "--node-override-config", "extra.toml",
+	args := []string{"simulator", "--node-override-config", "extra.toml",
 		"--node-configs", filepath.Join("local", "node"), "--proxy-configs", filepath.Join("local", "proxy"),
-		"--num-of-shards", "2", "--auto-generate-blocks=false", "--skip-configs-download"}))
+		"--num-of-shards", "2", "--auto-generate-blocks=false", "--skip-configs-download"}
+	app.Action = check
+	require.NoError(t, app.Run(args))
 	require.Equal(t, 1, calls)
+
+	// The metadata command receives a child context. The ordinary explicit
+	// startup settings must retain identical interpretation in that context.
+	app = newSimulatorApp()
+	app.Commands = append(app.Commands, cli.Command{Name: "ordinary-check", Action: check})
+	require.NoError(t, app.Run(append(append([]string(nil), args...), "ordinary-check")))
+	require.Equal(t, 2, calls)
 }
