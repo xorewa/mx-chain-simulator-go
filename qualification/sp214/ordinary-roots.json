@@ -6,12 +6,14 @@
     "TestQualSP214ConfigIdentitiesCommandUsesOrdinaryDefaultSelection",
     "TestQualSP214ConfigIdentitiesOrdinaryOverrideDecodeFailure",
     "TestQualSP214ConfigIdentitiesOrdinaryReadFailure",
+    "TestQualSP214OrdinaryBindingCommandReadFailures",
     "TestQualSP214OrdinaryConfigIdentitySchema",
     "TestQualSP214OrdinaryConfigLoadIsolation",
     "TestQualSP214OrdinaryMainConfigLoader",
     "TestQualSP214OrdinaryPortConfigDTO",
     "TestQualSP214OrdinaryScalarConfigDTO",
     "TestQualSP214OrdinaryStartupBindingProjection",
+    "TestQualSP214OrdinaryStartupReadAndClose",
     "TestQualificationConfigsCommandIsSeparate",
     "TestQualificationConfigsCommandValidatesArguments"
   ],
@@ -20,7 +22,8 @@
     "TestNewOverrideConfigsHandler",
     "TestOverrideConfigsHandler_ReadAll",
     "TestQualSP214OrdinaryEmptyOverrideList",
-    "TestQualSP214OrdinaryLoggingConfigDTO"
+    "TestQualSP214OrdinaryLoggingConfigDTO",
+    "TestQualSP214OrdinaryTOMLIdentityReadFailure"
   ],
   "github.com/multiversx/mx-chain-simulator-go/pkg/facade": [
     "TestNewSimulatorFacade",

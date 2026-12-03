@@ -4,9 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -59,4 +62,37 @@ func TestQualSP214OrdinaryQualificationInspectionParity(t *testing.T) {
 	again, err := InspectQualificationConfigs(info, manifest, manifestHash, filepath.Join(target, "node"), filepath.Join(target, "proxy"))
 	require.NoError(t, err)
 	require.Equal(t, want, again)
+
+	// A missing ordinary input directory gives no inspection receipt.
+	missing := filepath.Join(root, "missing")
+	unavailable, err := InspectQualificationConfigs(info, manifest, manifestHash, missing, proxy)
+	require.ErrorContains(t, err, "node configuration")
+	require.Empty(t, unavailable)
+
+	// A normal unavailable output parent must not change either input.
+	badTarget := filepath.Join(missing, "staged")
+	require.Error(t, StageQualificationConfigs(info, manifest, manifestHash, node, proxy, badTarget))
+	require.NoDirExists(t, missing)
+	final, err := InspectQualificationConfigs(info, manifest, manifestHash, node, proxy)
+	require.NoError(t, err)
+	require.Equal(t, want, final)
+
+	// Ordinary Linux path-length I/O failure: the fresh output root fits
+	// PATH_MAX but a role directory does not. Staging owns that new root
+	// and must remove its incomplete output, preserving both source trees.
+	const targetLength = 4094
+	parent := filepath.Join(root, "long-output")
+	for targetLength-len(parent)-1 > 255 {
+		parent = filepath.Join(parent, strings.Repeat("d", 200))
+	}
+	require.NoError(t, os.MkdirAll(parent, 0700))
+	longTarget := filepath.Join(parent, strings.Repeat("t", targetLength-len(parent)-1))
+	require.Len(t, longTarget, targetLength)
+	err = StageQualificationConfigs(info, manifest, manifestHash, node, proxy, longTarget)
+	require.True(t, errors.Is(err, syscall.ENAMETOOLONG), "ordinary output path is too long")
+	_, err = os.Stat(longTarget)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	unchanged, err := InspectQualificationConfigs(info, manifest, manifestHash, node, proxy)
+	require.NoError(t, err)
+	require.Equal(t, want, unchanged)
 }
