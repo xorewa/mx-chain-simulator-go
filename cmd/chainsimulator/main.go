@@ -129,16 +129,17 @@ func startChainSimulator(ctx *cli.Context) error {
 		return err
 	}
 	cfg, overrideCfg := inputs.config, inputs.overrides
+	ordinary := startupProjection(inputs)
 
 	fileLogging, err := initializeLogger(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("%w while initializing the logger", err)
 	}
 
-	skipDownload := inputs.skipDownload
+	skipDownload := ordinary.SkipConfigsDownload
 	nodeConfigs := inputs.nodeConfigPath
 	proxyConfigs := inputs.proxyConfigPath
-	fetchConfigsAndCloseBool := inputs.fetchOnly
+	fetchConfigsAndCloseBool := ordinary.FetchConfigsAndClose
 	err = fetchConfigs(skipDownload, cfg, nodeConfigs, proxyConfigs)
 	if err != nil {
 		return fmt.Errorf("%w while fetching configs", err)
@@ -151,16 +152,6 @@ func startChainSimulator(ctx *cli.Context) error {
 	log.Debug("signature", "bypass", bypassTxsSignature)
 	bypassBlocksSignature := ctx.GlobalBool(bypassBlocksSignature.Name)
 	log.Debug("blocks", "bypass", bypassBlocksSignature)
-	roundDurationInMillis := uint64(cfg.Config.Simulator.RoundDurationInMs)
-	supernovaRoundDurationInMillis := uint64(cfg.Config.Simulator.SupernovaRoundDurationInMs)
-	rounds := core.OptionalUint64{
-		HasValue: true,
-		Value:    uint64(cfg.Config.Simulator.RoundsPerEpoch),
-	}
-	supernovaRounds := core.OptionalUint64{
-		HasValue: true,
-		Value:    uint64(cfg.Config.Simulator.SupernovaRoundsPerEpoch),
-	}
 	createBlockMaxTimePercent := ctx.GlobalFloat64(createBlockMaxTimePercent.Name)
 	bypassCreateBlockTimeCheck := ctx.GlobalBool(bypassCreateBlockTimeCheck.Name)
 
@@ -210,31 +201,24 @@ func startChainSimulator(ctx *cli.Context) error {
 
 	var alterConfigsError error
 	argsChainSimulator := chainSimulator.ArgsChainSimulator{
-		BypassTxSignatureCheck:         bypassTxsSignature,
-		BypassBlockSignatureCheck:      bypassBlocksSignature,
-		BypassCreateBlockTimeCheck:     bypassCreateBlockTimeCheck,
-		CreateBlockMaxTimePercent:      createBlockMaxTimePercent,
-		TempDir:                        tempDir,
-		PathToInitialConfig:            nodeConfigs,
-		NumOfShards:                    uint32(cfg.Config.Simulator.NumOfShards),
-		GenesisTimestamp:               startTimeUnix,
-		RoundDurationInMillis:          roundDurationInMillis,
-		SupernovaRoundDurationInMillis: supernovaRoundDurationInMillis,
-		RoundsPerEpoch:                 rounds,
-		SupernovaRoundsPerEpoch:        supernovaRounds,
-		ApiInterface:                   apiConfigurator,
-		MinNodesPerShard:               uint32(numValidatorsShard),
-		NumNodesWaitingListShard:       uint32(numWaitingValidatorsShard),
-		MetaChainMinNodes:              uint32(numValidatorsMetaShard),
-		NumNodesWaitingListMeta:        uint32(numWaitingValidatorsMetaShard),
-		InitialRound:                   cfg.Config.Simulator.InitialRound,
-		InitialNonce:                   cfg.Config.Simulator.InitialNonce,
-		InitialEpoch:                   cfg.Config.Simulator.InitialEpoch,
+		BypassTxSignatureCheck:     bypassTxsSignature,
+		BypassBlockSignatureCheck:  bypassBlocksSignature,
+		BypassCreateBlockTimeCheck: bypassCreateBlockTimeCheck,
+		CreateBlockMaxTimePercent:  createBlockMaxTimePercent,
+		TempDir:                    tempDir,
+		PathToInitialConfig:        nodeConfigs,
+		GenesisTimestamp:           startTimeUnix,
+		ApiInterface:               apiConfigurator,
+		MinNodesPerShard:           uint32(numValidatorsShard),
+		NumNodesWaitingListShard:   uint32(numWaitingValidatorsShard),
+		MetaChainMinNodes:          uint32(numValidatorsMetaShard),
+		NumNodesWaitingListMeta:    uint32(numWaitingValidatorsMetaShard),
 		AlterConfigsFunction: func(cfg *nodeConfig.Configs) {
 			alterConfigsError = overridableConfig.OverrideConfigValues(overrideCfg.OverridableConfigTomlValues, cfg)
 		},
 		VmQueryDelayAfterStartInMs: 0,
 	}
+	ordinary.applyNativeStartupScalars(&argsChainSimulator)
 	simulator, err := chainSimulator.NewChainSimulator(argsChainSimulator)
 	if err != nil {
 		return err
@@ -246,7 +230,7 @@ func startChainSimulator(ctx *cli.Context) error {
 
 	log.Info("simulators were initialized")
 
-	for shardID := uint32(0); shardID < uint32(cfg.Config.Simulator.NumOfShards); shardID++ {
+	for shardID := uint32(0); shardID < argsChainSimulator.NumOfShards; shardID++ {
 		err = simulator.GetNodeHandler(shardID).SetKeyValueForAddress(core.SystemAccountAddress, make(map[string]string))
 		if err != nil {
 			return err
@@ -258,7 +242,7 @@ func startChainSimulator(ctx *cli.Context) error {
 		return err
 	}
 
-	generator, err := factory.CreateBlocksGenerator(simulator, cfg.Config.BlocksGenerator)
+	generator, err := factory.CreateBlocksGenerator(simulator, ordinary.blocksGeneratorConfig())
 	if err != nil {
 		return err
 	}
@@ -275,7 +259,7 @@ func startChainSimulator(ctx *cli.Context) error {
 		return err
 	}
 
-	proxyPort := cfg.Config.Simulator.ServerPort
+	proxyPort := ordinary.ServerPort
 	proxyURL := fmt.Sprintf("%s:%d", localRestApiInterface, proxyPort)
 	if proxyPort == 0 {
 		proxyURL = apiConfigurator.RestApiInterface(0)
@@ -293,7 +277,7 @@ func startChainSimulator(ctx *cli.Context) error {
 		NodeHandler:    metaNode,
 		PathToConfig:   outputProxyConfigs.PathToTempConfig,
 		PathToPemFile:  outputProxyConfigs.PathToPemFile,
-		NumberOfShards: uint32(cfg.Config.Simulator.NumOfShards),
+		NumberOfShards: argsChainSimulator.NumOfShards,
 	})
 	if err != nil {
 		return err

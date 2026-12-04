@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/multiversx/mx-chain-core-go/core"
 	nodeConfig "github.com/multiversx/mx-chain-go/config"
+	"github.com/multiversx/mx-chain-go/node/chainSimulator"
+	"github.com/multiversx/mx-chain-simulator-go/config"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli"
 )
@@ -70,7 +73,22 @@ log-file-prefix = "sample-display"
 		require.NoError(t, err)
 		require.Equal(t, []string{nodeOverrideDefaultPath, "extra.toml"}, observed)
 		require.Equal(t, wantMembers, inputs.members)
-		require.Equal(t, expected, startupProjection(inputs))
+		projection := startupProjection(inputs)
+		require.Equal(t, expected, projection)
+		// The projected values are now actually consumed by normal startup.
+		// Use the concrete upstream constructor DTO, not a duplicate DTO or
+		// a native factory invocation. Independently fixed expected numbers
+		// also establish that unrelated constructor inputs are untouched.
+		native := chainSimulator.ArgsChainSimulator{PathToInitialConfig: "specimen", MinNodesPerShard: 5, MetaChainMinNodes: 7}
+		projection.applyNativeStartupScalars(&native)
+		require.Equal(t, chainSimulator.ArgsChainSimulator{
+			PathToInitialConfig: "specimen", MinNodesPerShard: 5, MetaChainMinNodes: 7,
+			NumOfShards: 2, RoundDurationInMillis: 6000, SupernovaRoundDurationInMillis: 600,
+			RoundsPerEpoch:          core.OptionalUint64{HasValue: true, Value: 20},
+			SupernovaRoundsPerEpoch: core.OptionalUint64{HasValue: true, Value: 200},
+			InitialRound:            2, InitialNonce: 3, InitialEpoch: 4,
+		}, native)
+		require.Equal(t, config.BlocksGeneratorConfig{AutoGenerateBlocks: false, BlockTimeInMs: 6000}, projection.blocksGeneratorConfig())
 		require.Equal(t, "sample-display", inputs.config.Config.Logs.LogFilePrefix)
 		require.Equal(t, []nodeConfig.OverridableConfig{
 			{File: "display.toml", Path: "Label", Value: "first"},

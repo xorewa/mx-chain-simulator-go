@@ -6,6 +6,8 @@ import (
 	"os"
 	"runtime/debug"
 
+	"github.com/multiversx/mx-chain-core-go/core"
+	"github.com/multiversx/mx-chain-go/node/chainSimulator"
 	"github.com/multiversx/mx-chain-simulator-go/config"
 	"github.com/multiversx/mx-chain-simulator-go/pkg/proxy/configs"
 	"github.com/urfave/cli"
@@ -103,6 +105,25 @@ func startupProjection(inputs selectedStartupInputs) ordinaryStartupProjection {
 		OverrideEntries:     len(inputs.overrides.OverridableConfigTomlValues),
 		SkipConfigsDownload: inputs.skipDownload, FetchConfigsAndClose: inputs.fetchOnly,
 	}
+}
+
+// applyNativeStartupScalars applies the exact ordinary selected values to
+// the actual node constructor arguments. Keep the upstream conversions and
+// optional-value semantics; the other constructor inputs remain owned by
+// the normal startup path. No node or listener is constructed here.
+func (projection ordinaryStartupProjection) applyNativeStartupScalars(args *chainSimulator.ArgsChainSimulator) {
+	args.NumOfShards = uint32(projection.NumOfShards)
+	args.RoundDurationInMillis = uint64(projection.RoundDurationInMs)
+	args.SupernovaRoundDurationInMillis = uint64(projection.SupernovaRoundDurationInMs)
+	args.RoundsPerEpoch = core.OptionalUint64{HasValue: true, Value: uint64(projection.RoundsPerEpoch)}
+	args.SupernovaRoundsPerEpoch = core.OptionalUint64{HasValue: true, Value: uint64(projection.SupernovaRoundsPerEpoch)}
+	args.InitialRound = projection.InitialRound
+	args.InitialNonce = projection.InitialNonce
+	args.InitialEpoch = projection.InitialEpoch
+}
+
+func (projection ordinaryStartupProjection) blocksGeneratorConfig() config.BlocksGeneratorConfig {
+	return config.BlocksGeneratorConfig{AutoGenerateBlocks: projection.AutoGenerateBlocks, BlockTimeInMs: projection.BlockTimeInMs}
 }
 
 // qualificationBindingSelection loads the same selected app flag inputs
