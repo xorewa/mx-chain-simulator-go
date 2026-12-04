@@ -7,6 +7,7 @@
     "TestQualSP214ConfigIdentitiesOrdinaryOverrideDecodeFailure",
     "TestQualSP214ConfigIdentitiesOrdinaryReadFailure",
     "TestQualSP214OrdinaryBindingCommandReadFailures",
+    "TestQualSP214OrdinaryBindingCommandsReadLocalSpecimen",
     "TestQualSP214OrdinaryConfigIdentitySchema",
     "TestQualSP214OrdinaryConfigLoadIsolation",
     "TestQualSP214OrdinaryMainConfigLoader",
