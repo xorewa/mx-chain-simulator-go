@@ -87,8 +87,8 @@ func TestQualSP214CommittedReplacementSums(t *testing.T) {
 func TestQualSP214ExactActiveNodePin(t *testing.T) {
 	const upstream = "github.com/multiversx/mx-chain-go"
 	const fork = "github.com/xorewa/mx-chain-go"
-	const version = "v0.0.0-20261202015736-e5ddc37e9550"
-	const archiveSum = "h1:5jO+62kY27t5CY109KaGTB1pHP0LtJIB6TqjeJbzx+k="
+	const version = "v0.0.0-20261202161435-dfb05912fd61"
+	const archiveSum = "h1:GTCl+RXQiPAYPGfRd9b3dvIS+H9mgRQHC2UXy1zmjT8="
 	const modSum = "h1:TV2QyTv7sNdXYqB1jBPgIVzPFltz9h3WP56rtX7frt0="
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {

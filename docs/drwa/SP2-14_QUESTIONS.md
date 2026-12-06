@@ -32,3 +32,15 @@ required payloads are specified in qualification/sp214/public-expected-data.md;
 native factory/live-state assembly additionally needs the admitted native
 authority and expected state/finality model. The historical runner is not a
 substitute for any of these inputs.
+
+## Round 21 published Node binding
+
+The committed Node replacement is now `github.com/xorewa/mx-chain-go
+v0.0.0-20261202161435-dfb05912fd61`, identifying signed Node commit
+`dfb05912fd61d21688929a271e03eb579b18af14`. The exact module was obtained with the standard
+Go dependency download from `https://github.com/xorewa/mx-chain-go`
+(ref `drwa/sp2/sp2-81c`); its archive and module-file checksums were independently
+recomputed and the module file matched the signed Git object. The previously
+accepted Common replacement and historical module sums/fixtures are retained.
+This binds the distributable dependency, not a new selected effective
+configuration, admitted oracle, execution result, or qualification acceptance.

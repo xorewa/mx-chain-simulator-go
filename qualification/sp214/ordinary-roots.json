@@ -6,11 +6,16 @@
     "TestQualSP214ConfigIdentitiesCommandUsesOrdinaryDefaultSelection",
     "TestQualSP214ConfigIdentitiesOrdinaryOverrideDecodeFailure",
     "TestQualSP214ConfigIdentitiesOrdinaryReadFailure",
+    "TestQualSP214OrdinaryBindingCommandReadFailures",
+    "TestQualSP214OrdinaryBindingCommandsReadLocalSpecimen",
     "TestQualSP214OrdinaryConfigIdentitySchema",
     "TestQualSP214OrdinaryConfigLoadIsolation",
     "TestQualSP214OrdinaryMainConfigLoader",
+    "TestQualSP214OrdinaryNativeInputCommandReadFailure",
     "TestQualSP214OrdinaryPortConfigDTO",
     "TestQualSP214OrdinaryScalarConfigDTO",
+    "TestQualSP214OrdinaryStartupBindingProjection",
+    "TestQualSP214OrdinaryStartupReadAndClose",
     "TestQualificationConfigsCommandIsSeparate",
     "TestQualificationConfigsCommandValidatesArguments"
   ],
@@ -19,7 +24,8 @@
     "TestNewOverrideConfigsHandler",
     "TestOverrideConfigsHandler_ReadAll",
     "TestQualSP214OrdinaryEmptyOverrideList",
-    "TestQualSP214OrdinaryLoggingConfigDTO"
+    "TestQualSP214OrdinaryLoggingConfigDTO",
+    "TestQualSP214OrdinaryTOMLIdentityReadFailure"
   ],
   "github.com/multiversx/mx-chain-simulator-go/pkg/facade": [
     "TestNewSimulatorFacade",
@@ -71,6 +77,11 @@
     "TestQualSP214MissingCompiledDependencyDeniesFetch",
     "TestQualSP214NativeIdentityControls",
     "TestQualSP214NodeReplacementConfiguration",
+    "TestQualSP214OrdinaryGasSourceDocumentType",
+    "TestQualSP214OrdinaryNativeOrderedSourceRevisions",
+    "TestQualSP214OrdinaryNativeSourceProjection",
+    "TestQualSP214OrdinaryNativeSourceUnavailable",
+    "TestQualSP214OrdinaryQualificationInspectionParity",
     "TestQualSP214PublishPreservesExistingEmptyDirectory",
     "TestQualSP214RejectsNonDirectoryConfigTarget",
     "TestQualSP214RelativeReplacementRefusedEvenWhenPresent",
