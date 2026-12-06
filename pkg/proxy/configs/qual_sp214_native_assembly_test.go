@@ -38,8 +38,8 @@ import (
 // No HTTP/P2P service, broadcast transaction, DRWA admission or restart credit.
 func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	require.NoError(t, qualSP214CheckCaseOracle())
-	require.Equal(t, "fec652a9658b069c2162f174d5aec8493b0917dc819b3d22faf8c7ecb8a2815e", os.Getenv("SP214_CASE_ORACLE_SHA256"), "model-lane artifact identity; independent admission remains required")
-	_, err := qualSP214CheckFile(os.Getenv("SP214_CASE_MODEL"), "0a4e2885629934f0a12669ab754b8ebe2bfe78bad384b9a116fd66b7877e4968")
+	require.Equal(t, "826490149c68ae650a6da7ba69040a82f0a776724e5db4a4827293d3cf371ff0", os.Getenv("SP214_CASE_ORACLE_SHA256"), "model-lane artifact identity; independent admission remains required")
+	_, err := qualSP214CheckFile(os.Getenv("SP214_CASE_MODEL"), "f6dad0e36425aa2110c8f54e53efee5b86e291d019cd4270b7672385d161007c")
 	require.NoError(t, err)
 	model, err := readG1703Oracle(os.Getenv("SP214_CASE_ORACLE"), os.Getenv("SP214_CASE_ORACLE_SHA256"))
 	require.NoError(t, err)
