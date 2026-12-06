@@ -185,6 +185,25 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 	}
 	require.Len(t, stores, g1703Expected[int](t, model, "isolation.live_user_and_peer_store_count"))
 	require.Len(t, wrapperIDs, len(shardIDs)+1)
+	// G17.03 item 5: from here on, every call reaching the five actual wrappers
+	// is observed per receiver through a test-only pass-through seam.
+	receiverSpecs := []g1703ReceiverSpec{}
+	for _, shard := range shardIDs {
+		handler := simulator.GetNodeHandler(shard)
+		name := g1703ReceiverName(shard)
+		evaluator := handler.GetProcessComponents().APITransactionEvaluator()
+		marshaler := handler.GetCoreComponents().InternalMarshalizer()
+		receiverSpecs = append(receiverSpecs, g1703ReceiverSpec{name + ".user", evaluator, "accounts", handler.GetStateComponents().AccountsAdapter(), name + " live user AccountsAdapter", marshaler})
+		if shard == core.MetachainShardId {
+			receiverSpecs = append(receiverSpecs, g1703ReceiverSpec{name + ".peer", evaluator, "peerAccounts", handler.GetStateComponents().PeerAccounts(), name + " live PeerAccounts", marshaler})
+		}
+	}
+	require.Len(t, receiverSpecs, len(shardIDs)+1)
+	observers := g1703InstallReceiverObservers(t, simulator, receiverSpecs)
+	savingReceivers := []string{}
+	for _, shard := range g1703Expected[[]uint32](t, model, "shard_dry_run.shards") {
+		savingReceivers = append(savingReceivers, g1703ReceiverName(shard)+".user")
+	}
 	wallets := simulator.GetInitialWalletKeys().BalanceWallets
 	receiverFor := func(shard uint32) []byte {
 		sender := wallets[shard].Address.Bytes
@@ -598,10 +617,7 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.Equal(t, g1703Expected[string](t, model, "shard_dry_run.concurrent_each_status"), string(status))
 	}
 	unchanged()
-	for _, method := range []string{"SaveAccount", "RemoveAccount", "Commit", "RevertToSnapshot"} {
-		require.False(t, g1703Expected[bool](t, model, "isolation.wrapper_mutators."+method+".underlying_database_write"))
-		t.Logf("wrapper method %s: use external atomic coverage profile for native entry observations; nonzero counts are aggregate, not per receiver", method)
-	}
+	g1703AssertReceiverObservations(t, model, observers, savingReceivers, false)
 	// Preserve the original argument/token rejection coverage under native
 	// activation, rather than overriding the ESDT activation epoch.
 	require.NoError(t, simulator.GenerateBlocksUntilEpochIsReached(int32(g1703Expected[uint32](t, model, "shared_configuration.esdt_enable_epoch"))))
@@ -625,4 +641,5 @@ func qualSP214G1703Profile(t *testing.T, inputs qualSP214CaseInputs, model g1703
 		require.Equal(t, g1703Expected[string](t, model, "rejections."+tc.name+".message"), output.ReturnMessage)
 		unchanged()
 	}
+	g1703AssertReceiverObservations(t, model, observers, savingReceivers, true)
 }
