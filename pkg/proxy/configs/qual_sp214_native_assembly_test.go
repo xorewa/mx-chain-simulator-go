@@ -43,7 +43,7 @@ func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	require.NoError(t, err)
 	model, err := readG1703Oracle(os.Getenv("SP214_CASE_ORACLE"), os.Getenv("SP214_CASE_ORACLE_SHA256"))
 	require.NoError(t, err)
-	require.Equal(t, "12b79ab5dd327a7ef8605eb0ef571715d55f3f62", g1703Expected[string](t, model, "basis.simulator"))
+	require.Equal(t, "dfc2d039d97eaa82e475351e995d50b4d260b6d7", g1703Expected[string](t, model, "basis.simulator"))
 	require.Equal(t, os.Getenv("SP214_NODE_COMMIT"), g1703Expected[string](t, model, "basis.node"))
 	require.Equal(t, os.Getenv("SP214_COMMON_COMMIT"), g1703Expected[string](t, model, "basis.vmcommon"))
 	require.Equal(t, []int{164, 165}, g1703Expected[[]int](t, model, "basis.owner_entries"))
