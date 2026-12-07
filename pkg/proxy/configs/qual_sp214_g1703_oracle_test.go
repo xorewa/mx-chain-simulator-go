@@ -23,6 +23,10 @@ import (
 type g1703Oracle map[string]json.RawMessage
 
 func readG1703Oracle(path, digest string) (g1703Oracle, error) {
+	return readG1703OracleWithCheck(path, digest, nil)
+}
+
+func readG1703OracleWithCheck(path, digest string, check func([]byte) error) (g1703Oracle, error) {
 	if path == "" || digest == "" {
 		return nil, fmt.Errorf("missing admitted G17.03 model")
 	}
@@ -48,6 +52,11 @@ func readG1703Oracle(path, digest string) (g1703Oracle, error) {
 	if hex.EncodeToString(sum[:]) != digest {
 		return nil, fmt.Errorf("admitted G17.03 model SHA-256 mismatch")
 	}
+	if check != nil {
+		if err := check(body); err != nil {
+			return nil, err
+		}
+	}
 	var expected g1703Oracle
 	dec := json.NewDecoder(bytes.NewReader(body))
 	if err = dec.Decode(&expected); err != nil {
@@ -60,6 +69,71 @@ func readG1703Oracle(path, digest string) (g1703Oracle, error) {
 		return nil, fmt.Errorf("incorrect G17.03 model identity")
 	}
 	return expected, nil
+}
+
+// The previous round-22 expectation bytes are still pinned. Only the exact
+// simulator identity field may change; pinning the new full-file digest in
+// the same Git commit would introduce a circular commit-hash dependency.
+// The independently admitted full digest is checked on the bytes parsed.
+const (
+	g1703PreviousSimulator         = "dfc2d039d97eaa82e475351e995d50b4d260b6d7"
+	g1703Round22ExpectationsSHA256 = "6d6d48ca5fbd7e1aaf335019cf4d3a0add0010a5dc27b30101caac4be53d7906"
+)
+
+func g1703CheckSimulatorRebinding(body []byte, candidate, previousDigest string) error {
+	revision, err := hex.DecodeString(candidate)
+	if err != nil || len(revision) != 20 || candidate != strings.ToLower(candidate) {
+		return fmt.Errorf("exact candidate simulator commit required")
+	}
+	field := []byte(fmt.Sprintf(`"simulator": %q`, candidate))
+	if bytes.Count(body, field) != 1 {
+		return fmt.Errorf("G17.03 model simulator identity differs from admitted candidate")
+	}
+	previous := []byte(fmt.Sprintf(`"simulator": %q`, g1703PreviousSimulator))
+	normalized := bytes.Replace(body, field, previous, 1)
+	if qualSP214PublicSHA256(normalized) != previousDigest {
+		return fmt.Errorf("G17.03 model bytes differ beyond simulator rebinding")
+	}
+	return nil
+}
+
+func TestG1703CandidateBindingControls(t *testing.T) {
+	// Inert expectations, never an admitted case oracle.
+	previous := []byte(fmt.Sprintf(`{"basis":{"simulator": %q},"outcome":7}`, g1703PreviousSimulator))
+	digest := qualSP214PublicSHA256(previous)
+	candidate := strings.Repeat("a", 40)
+	rebound := bytes.Replace(previous, []byte(g1703PreviousSimulator), []byte(candidate), 1)
+	require.NoError(t, g1703CheckSimulatorRebinding(rebound, candidate, digest))
+	require.ErrorContains(t, g1703CheckSimulatorRebinding(previous, candidate, digest), "identity differs")
+	require.ErrorContains(t, g1703CheckSimulatorRebinding(rebound, strings.Repeat("b", 40), digest), "identity differs")
+	require.ErrorContains(t, g1703CheckSimulatorRebinding(rebound, "", digest), "exact candidate")
+	require.ErrorContains(t, g1703CheckSimulatorRebinding(bytes.Replace(rebound, []byte("7"), []byte("8"), 1), candidate, digest), "bytes differ")
+	duplicate := bytes.Replace(rebound, []byte(`"outcome":7`), []byte(fmt.Sprintf(`"simulator": %q,"outcome":7`, candidate)), 1)
+	require.ErrorContains(t, g1703CheckSimulatorRebinding(duplicate, candidate, digest), "identity differs")
+
+	// Explicit producer readback of the candidate artifacts, without entering
+	// any runtime case or granting independent admission.
+	if path := os.Getenv("SP214_REBINDING_MODEL_ORACLE"); path != "" {
+		t.Run("candidate artifact readback", func(t *testing.T) {
+			candidate := os.Getenv("SP214_SIMULATOR_COMMIT")
+			model, err := readG1703OracleWithCheck(path, os.Getenv("SP214_REBINDING_MODEL_SHA256"), func(body []byte) error {
+				return g1703CheckSimulatorRebinding(body, candidate, g1703Round22ExpectationsSHA256)
+			})
+			require.NoError(t, err)
+			require.Equal(t, candidate, g1703Expected[string](t, model, "basis.simulator"))
+			require.Equal(t, os.Getenv("SP214_NODE_COMMIT"), g1703Expected[string](t, model, "basis.node"))
+			require.Equal(t, os.Getenv("SP214_COMMON_COMMIT"), g1703Expected[string](t, model, "basis.vmcommon"))
+			t.Setenv("SP214_CASE_ORACLE", os.Getenv("SP214_REBINDING_PUBLIC_ORACLE"))
+			t.Setenv("SP214_CASE_ORACLE_SHA256", os.Getenv("SP214_REBINDING_PUBLIC_SHA256"))
+			require.NoError(t, qualSP214CheckCaseOracle())
+			public := qualSP214LoadPublicExpectedOracle(t)
+			require.NotNil(t, public.SelectedNodeConfig)
+			require.NotNil(t, public.CompiledCLIConfig)
+			qualSP214RequirePublicConfigExpected(t, *public.SelectedNodeConfig)
+			qualSP214RequirePublicConfigExpected(t, public.CompiledCLIConfig.InProcess)
+			qualSP214RequirePublicAcquisitionExpected(t, public.CompiledCLIConfig.Acquisition)
+		})
+	}
 }
 
 // Missing keys, nulls and wrong field types fail rather than becoming Go zero

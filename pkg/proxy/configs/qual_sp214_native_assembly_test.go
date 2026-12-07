@@ -38,12 +38,13 @@ import (
 // No HTTP/P2P service, broadcast transaction, DRWA admission or restart credit.
 func TestQualSP214NativeFactoryLiveStateAssembly(t *testing.T) {
 	require.NoError(t, qualSP214CheckCaseOracle())
-	require.Equal(t, "6d6d48ca5fbd7e1aaf335019cf4d3a0add0010a5dc27b30101caac4be53d7906", os.Getenv("SP214_CASE_ORACLE_SHA256"), "round-22 identity-only model binding; independent admission remains required")
 	_, err := qualSP214CheckFile(os.Getenv("SP214_CASE_MODEL"), "a0d5d60affab1755e1b4488ff33e53641f9feab078d2fa2c731aede7fe982d7d")
 	require.NoError(t, err)
-	model, err := readG1703Oracle(os.Getenv("SP214_CASE_ORACLE"), os.Getenv("SP214_CASE_ORACLE_SHA256"))
+	model, err := readG1703OracleWithCheck(os.Getenv("SP214_CASE_ORACLE"), os.Getenv("SP214_CASE_ORACLE_SHA256"), func(body []byte) error {
+		return g1703CheckSimulatorRebinding(body, os.Getenv("SP214_SIMULATOR_COMMIT"), g1703Round22ExpectationsSHA256)
+	})
 	require.NoError(t, err)
-	require.Equal(t, "dfc2d039d97eaa82e475351e995d50b4d260b6d7", g1703Expected[string](t, model, "basis.simulator"))
+	require.Equal(t, os.Getenv("SP214_SIMULATOR_COMMIT"), g1703Expected[string](t, model, "basis.simulator"))
 	require.Equal(t, os.Getenv("SP214_NODE_COMMIT"), g1703Expected[string](t, model, "basis.node"))
 	require.Equal(t, os.Getenv("SP214_COMMON_COMMIT"), g1703Expected[string](t, model, "basis.vmcommon"))
 	require.Equal(t, []int{164, 165}, g1703Expected[[]int](t, model, "basis.owner_entries"))

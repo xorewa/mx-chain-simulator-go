@@ -16,6 +16,25 @@ func TestQualSP214NativeSelectionControls(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, inputs.checkNativeSelection(inputs.modules, node))
 
+	t.Run("selected factory source", func(t *testing.T) {
+		codeFile := qualSP214SelectedFactoryCodeFile()
+		require.NoError(t, qualSP214CheckSelectedFactorySource(inputs, codeFile))
+		require.ErrorContains(t, qualSP214CheckSelectedFactorySource(inputs, filepath.Join(t.TempDir(), "node", "chainSimulator", "configs", "configs.go")), "actual native factory differs")
+		require.ErrorContains(t, qualSP214CheckSelectedFactorySource(inputs, codeFile+".other"), "actual native factory differs")
+		missing := inputs
+		missing.modules = qualSP214CopyModules(inputs.modules)
+		delete(missing.modules, qualSP214NodeModule)
+		require.ErrorContains(t, qualSP214CheckSelectedFactorySource(missing, codeFile), "directory unavailable")
+		if inputs.simWork == "off" {
+			localFile := filepath.Join(inputs.node, "node", "chainSimulator", "configs", "configs.go")
+			require.ErrorContains(t, qualSP214CheckSelectedFactorySource(inputs, localFile), "actual native factory differs")
+			local := inputs
+			local.modules = qualSP214CopyModules(inputs.modules)
+			local.modules[qualSP214NodeModule] = qualSP214Module{Path: qualSP214NodeModule, Dir: inputs.node}
+			require.ErrorContains(t, qualSP214CheckSelectedFactorySource(local, localFile), "must use versioned module")
+		}
+	})
+
 	t.Run("different node directory", func(t *testing.T) {
 		bad := inputs
 		bad.node = t.TempDir()
