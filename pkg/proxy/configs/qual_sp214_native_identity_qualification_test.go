@@ -14,11 +14,12 @@ func TestQualSP214NativeSelectionControls(t *testing.T) {
 	require.NoError(t, err)
 	node, err := qualSP214ReadModules(inputs.node, inputs.nodeWork, qualSP214NativeModules...)
 	require.NoError(t, err)
-	common := os.Getenv("SP214_COMMON_COMMIT")
-	require.NoError(t, qualSP214CheckNativeSelection(inputs.node, common, inputs.modules, node))
+	require.NoError(t, inputs.checkNativeSelection(inputs.modules, node))
 
 	t.Run("different node directory", func(t *testing.T) {
-		require.ErrorContains(t, qualSP214CheckNativeSelection(t.TempDir(), common, inputs.modules, node),
+		bad := inputs
+		bad.node = t.TempDir()
+		require.ErrorContains(t, bad.checkNativeSelection(inputs.modules, node),
 			"effective node differs from admitted config source")
 	})
 	t.Run("workspaces disagree", func(t *testing.T) {
@@ -26,7 +27,7 @@ func TestQualSP214NativeSelectionControls(t *testing.T) {
 		vm := other[qualSP214VMModule].effective()
 		vm.Dir = t.TempDir()
 		other[qualSP214VMModule] = qualSP214Module{Path: qualSP214VMModule, Replace: &vm}
-		require.ErrorContains(t, qualSP214CheckNativeSelection(inputs.node, common, inputs.modules, other),
+		require.ErrorContains(t, inputs.checkNativeSelection(inputs.modules, other),
 			"effective native graph disagrees for "+qualSP214VMModule)
 	})
 	t.Run("both workspaces name a different VM version", func(t *testing.T) {
@@ -34,9 +35,68 @@ func TestQualSP214NativeSelectionControls(t *testing.T) {
 		vm := other[qualSP214VMModule].effective()
 		vm.Version = "v0.0.0"
 		other[qualSP214VMModule] = qualSP214Module{Path: qualSP214VMModule, Replace: &vm}
-		require.ErrorContains(t, qualSP214CheckNativeSelection(inputs.node, common, other, other),
+		otherNode := qualSP214CopyModules(node)
+		otherNode[qualSP214VMModule] = other[qualSP214VMModule]
+		require.ErrorContains(t, inputs.checkNativeSelection(other, otherNode),
 			"VM must be the admitted versioned module")
 	})
+	if inputs.simWork == "off" {
+		t.Run("wrong versioned revision", func(t *testing.T) {
+			other := qualSP214CopyModules(inputs.modules)
+			n := other[qualSP214NodeModule]
+			e := n.effective()
+			e.Version = "v0.0.0-20261207063541-000000000000"
+			n.Replace = &e
+			other[qualSP214NodeModule] = n
+			require.ErrorContains(t, inputs.checkNativeSelection(other, node), "versioned replacement revision differs")
+		})
+		t.Run("wrong versioned timestamp", func(t *testing.T) {
+			other := qualSP214CopyModules(inputs.modules)
+			n := other[qualSP214NodeModule]
+			e := n.effective()
+			e.Version = "v0.0.0-20000101000000-" + inputs.pin[:12]
+			n.Replace = &e
+			other[qualSP214NodeModule] = n
+			require.ErrorContains(t, inputs.checkNativeSelection(other, node), "versioned replacement timestamp differs")
+		})
+		t.Run("wrong versioned module-file checksum", func(t *testing.T) {
+			other := qualSP214CopyModules(inputs.modules)
+			n := other[qualSP214NodeModule]
+			e := n.effective()
+			e.GoModSum = "h1:not-admitted"
+			n.Replace = &e
+			other[qualSP214NodeModule] = n
+			require.ErrorContains(t, inputs.checkNativeSelection(other, node), "versioned module-file checksum differs")
+		})
+		t.Run("different versioned module-file bytes", func(t *testing.T) {
+			other := qualSP214CopyModules(inputs.modules)
+			n := other[qualSP214NodeModule]
+			e := n.effective()
+			e.GoMod = filepath.Join(t.TempDir(), "go.mod")
+			require.NoError(t, os.WriteFile(e.GoMod, []byte("module example.invalid/fixture\n"), 0600))
+			n.Replace = &e
+			other[qualSP214NodeModule] = n
+			require.ErrorContains(t, inputs.checkNativeSelection(other, node), "versioned module-file bytes differ")
+		})
+		t.Run("wrong versioned checksum", func(t *testing.T) {
+			other := qualSP214CopyModules(inputs.modules)
+			n := other[qualSP214NodeModule]
+			e := n.effective()
+			e.Sum = "h1:not-admitted"
+			n.Replace = &e
+			other[qualSP214NodeModule] = n
+			require.ErrorContains(t, inputs.checkNativeSelection(other, node), "versioned archive differs")
+		})
+		t.Run("different expanded module", func(t *testing.T) {
+			other := qualSP214CopyModules(inputs.modules)
+			n := other[qualSP214NodeModule]
+			e := n.effective()
+			e.Dir = t.TempDir()
+			n.Replace = &e
+			other[qualSP214NodeModule] = n
+			require.ErrorContains(t, inputs.checkNativeSelection(other, node), "versioned module source bytes differ")
+		})
+	}
 }
 
 func TestQualSP214ExecutableIdentityControls(t *testing.T) {

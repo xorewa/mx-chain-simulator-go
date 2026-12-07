@@ -83,10 +83,25 @@ func qualSP214AdmitCaseInputs() (qualSP214CaseInputs, error) {
 	if os.Getenv("GOWORK") != in.simWork {
 		return in, fmt.Errorf("executing workspace differs from admitted simulator workspace")
 	}
-	for _, workspace := range []struct{ path, prefix string }{{in.nodeWork, "SP214_NODE"}, {in.simWork, "SP214_SIMULATOR"}} {
-		if err = qualSP214CheckWorkspace(workspace.path, os.Getenv(workspace.prefix+"_WORKSPACE_SHA256"),
-			os.Getenv(workspace.prefix+"_WORKSPACE_SUM_SHA256")); err != nil {
+	if in.simWork == "off" {
+		// Explicit standalone mode: preserve the same separately supplied lock
+		// digests, now of go.mod and go.sum rather than go.work and go.work.sum.
+		// A local workspace cannot conceal the published module selection.
+		if in.nodeWork != "off" || os.Getenv("GOFLAGS") != "-mod=readonly" || os.Getenv("SP214_COMMON_SOURCE") == "" {
+			return in, fmt.Errorf("standalone admission requires both workspaces off, readonly modules and admitted common source")
+		}
+		if err = qualSP214CheckStandaloneLocks(in.node, "SP214_NODE"); err != nil {
 			return in, err
+		}
+		if err = qualSP214CheckStandaloneLocks(in.simulator, "SP214_SIMULATOR"); err != nil {
+			return in, err
+		}
+	} else {
+		for _, workspace := range []struct{ path, prefix string }{{in.nodeWork, "SP214_NODE"}, {in.simWork, "SP214_SIMULATOR"}} {
+			if err = qualSP214CheckWorkspace(workspace.path, os.Getenv(workspace.prefix+"_WORKSPACE_SHA256"),
+				os.Getenv(workspace.prefix+"_WORKSPACE_SUM_SHA256")); err != nil {
+				return in, err
+			}
 		}
 	}
 	var nodeModules map[string]qualSP214Module
@@ -98,7 +113,7 @@ func qualSP214AdmitCaseInputs() (qualSP214CaseInputs, error) {
 	if err != nil {
 		return in, err
 	}
-	if err = qualSP214CheckNativeSelection(in.node, os.Getenv("SP214_COMMON_COMMIT"), in.modules, nodeModules); err != nil {
+	if err = in.checkNativeSelection(in.modules, nodeModules); err != nil {
 		return in, err
 	}
 	executable, err := os.Executable()
@@ -218,12 +233,32 @@ func TestQualSP214PreCaseRejectsMissingAndSubstitutedInputs(t *testing.T) {
 		}
 	})
 	t.Run("different active workspace", func(t *testing.T) {
-		t.Setenv("GOWORK", inputs.nodeWork)
+		other := inputs.nodeWork
+		if other == inputs.simWork {
+			other = filepath.Join(t.TempDir(), "different.work")
+		}
+		t.Setenv("GOWORK", other)
 		_, err := qualSP214AdmitCaseInputs()
 		if err == nil || !strings.Contains(err.Error(), "executing workspace differs from admitted simulator workspace") {
 			t.Fatalf("expected executing workspace rejection, got %v", err)
 		}
 	})
+	if inputs.simWork == "off" {
+		t.Run("missing standalone common checkout", func(t *testing.T) {
+			t.Setenv("SP214_COMMON_SOURCE", "")
+			_, err := qualSP214AdmitCaseInputs()
+			if err == nil || !strings.Contains(err.Error(), "standalone admission requires") {
+				t.Fatalf("expected common source refusal, got %v", err)
+			}
+		})
+		t.Run("standalone module write mode", func(t *testing.T) {
+			t.Setenv("GOFLAGS", "-mod=mod")
+			_, err := qualSP214AdmitCaseInputs()
+			if err == nil || !strings.Contains(err.Error(), "standalone admission requires") {
+				t.Fatalf("expected readonly module refusal, got %v", err)
+			}
+		})
+	}
 	for _, key := range qualSP214RequiredInputs {
 		t.Run("missing_"+key, func(t *testing.T) {
 			t.Setenv(key, "")

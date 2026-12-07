@@ -13,9 +13,9 @@ import (
 )
 
 type qualSP214Module struct {
-	Path, Version, Dir, Sum string
-	Replace                 *qualSP214Module
-	Error                   *struct{ Err string }
+	Path, Version, Dir, Sum, GoMod, GoModSum string
+	Replace                                  *qualSP214Module
+	Error                                    *struct{ Err string }
 }
 
 func (m qualSP214Module) effective() qualSP214Module {
