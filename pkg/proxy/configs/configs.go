@@ -43,9 +43,7 @@ func CreateProxyConfigs(args ArgsProxyConfigs) (*ArgsOutputConfig, error) {
 		return nil, err
 	}
 
-	cfg := &config.Config{}
-	tomlFilePath := path.Join(newConfigsPath, "config.toml")
-	err = core.LoadTomlFile(cfg, tomlFilePath)
+	cfg, err := loadProxyMainConfig(path.Join(newConfigsPath, "config.toml"))
 	if err != nil {
 		return nil, err
 	}
@@ -93,4 +91,14 @@ func generatePemFromInitialAddress(fileName string, initialAddresses map[uint32]
 	}
 
 	return nil
+}
+
+// loadProxyMainConfig is shared by ordinary proxy assembly and the offline
+// source projection. It only invokes the existing typed TOML file loader.
+func loadProxyMainConfig(filename string) (*config.Config, error) {
+	cfg := &config.Config{}
+	if err := core.LoadTomlFile(cfg, filename); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
