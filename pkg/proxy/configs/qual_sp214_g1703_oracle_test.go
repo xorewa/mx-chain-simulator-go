@@ -115,7 +115,8 @@ func TestG1703CandidateBindingControls(t *testing.T) {
 	// any runtime case or granting independent admission.
 	if path := os.Getenv("SP214_REBINDING_MODEL_ORACLE"); path != "" {
 		t.Run("candidate artifact readback", func(t *testing.T) {
-			candidate := os.Getenv("SP214_SIMULATOR_COMMIT")
+			candidate, _, err := qualSP214OracleBasis(os.Getenv("SP214_REBINDING_MODEL_SHA256"), qualSP214ReviewedNativeSHA)
+			require.NoError(t, err)
 			model, err := readG1703OracleWithCheck(path, os.Getenv("SP214_REBINDING_MODEL_SHA256"), func(body []byte) error {
 				return g1703CheckSimulatorRebinding(body, candidate, g1703Round22ExpectationsSHA256)
 			})
@@ -132,6 +133,22 @@ func TestG1703CandidateBindingControls(t *testing.T) {
 			qualSP214RequirePublicConfigExpected(t, *public.SelectedNodeConfig)
 			qualSP214RequirePublicConfigExpected(t, public.CompiledCLIConfig.InProcess)
 			qualSP214RequirePublicAcquisitionExpected(t, public.CompiledCLIConfig.Acquisition)
+			if os.Getenv("SP214_REFERENCE_ORACLE_COMMIT") != "" {
+				t.Run("reference rejects wrong delta", func(t *testing.T) {
+					t.Setenv("SP214_REFERENCE_DELTA_SHA256", strings.Repeat("0", 64))
+					_, _, err := qualSP214OracleBasis(os.Getenv("SP214_REBINDING_MODEL_SHA256"), qualSP214ReviewedNativeSHA)
+					require.ErrorContains(t, err, "test delta differs")
+				})
+				t.Run("reference rejects wrong parent", func(t *testing.T) {
+					t.Setenv("SP214_REFERENCE_ORACLE_COMMIT", strings.Repeat("0", 40))
+					_, _, err := qualSP214OracleBasis(os.Getenv("SP214_REBINDING_MODEL_SHA256"), qualSP214ReviewedNativeSHA)
+					require.ErrorContains(t, err, "exact reviewed parent")
+				})
+				t.Run("reference rejects wrong oracle", func(t *testing.T) {
+					_, _, err := qualSP214OracleBasis(strings.Repeat("0", 64), qualSP214ReviewedNativeSHA)
+					require.ErrorContains(t, err, "exact reviewed parent")
+				})
+			}
 		})
 	}
 }
