@@ -13,9 +13,9 @@ import (
 )
 
 type qualSP214Module struct {
-	Path, Version, Dir, Sum string
-	Replace                 *qualSP214Module
-	Error                   *struct{ Err string }
+	Path, Version, Dir, Sum, GoMod, GoModSum string
+	Replace                                  *qualSP214Module
+	Error                                    *struct{ Err string }
 }
 
 func (m qualSP214Module) effective() qualSP214Module {
@@ -87,8 +87,8 @@ func TestQualSP214CommittedReplacementSums(t *testing.T) {
 func TestQualSP214ExactActiveNodePin(t *testing.T) {
 	const upstream = "github.com/multiversx/mx-chain-go"
 	const fork = "github.com/xorewa/mx-chain-go"
-	const version = "v0.0.0-20261202161435-dfb05912fd61"
-	const archiveSum = "h1:GTCl+RXQiPAYPGfRd9b3dvIS+H9mgRQHC2UXy1zmjT8="
+	const version = "v0.0.0-20261207063541-286d0e659096"
+	const archiveSum = "h1:Ssf7eHAOM7Bm4SPkSPobaVoOI52r8BkW+h1sEYIzT8A="
 	const modSum = "h1:TV2QyTv7sNdXYqB1jBPgIVzPFltz9h3WP56rtX7frt0="
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {

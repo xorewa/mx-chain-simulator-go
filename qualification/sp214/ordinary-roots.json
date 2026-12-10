@@ -23,6 +23,7 @@
     "TestLoadNodeOverrideConfigs",
     "TestNewOverrideConfigsHandler",
     "TestOverrideConfigsHandler_ReadAll",
+    "TestQualR24SP214OrderedOverrideRefusalIsAtomic",
     "TestQualSP214OrdinaryEmptyOverrideList",
     "TestQualSP214OrdinaryLoggingConfigDTO",
     "TestQualSP214OrdinaryTOMLIdentityReadFailure"
@@ -66,6 +67,9 @@
     "TestQualLanetQualificationTreeUnreadable",
     "TestQualLanetQualificationTreeUnsupportedMembers",
     "TestQualLanetQualificationTreeWalkError",
+    "TestQualR24SP214LocalRepositoryConfigurationFetch",
+    "TestQualR24SP214PublishDirectoryCreationRefusals",
+    "TestQualR24SP214PublishSourceUnavailableAfterCopy",
     "TestQualSP214CommittedReplacementSums",
     "TestQualSP214ExactActiveNodePin",
     "TestQualSP214ConcurrentFetchesKeepTheirSelectedConfigs",

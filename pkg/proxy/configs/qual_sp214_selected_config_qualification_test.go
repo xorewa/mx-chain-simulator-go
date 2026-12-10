@@ -3,6 +3,7 @@
 package configs
 
 import (
+	"fmt"
 	"github.com/multiversx/mx-chain-core-go/core"
 	"github.com/multiversx/mx-chain-go/common"
 	nodeConfig "github.com/multiversx/mx-chain-go/config"
@@ -11,9 +12,40 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"testing"
 )
+
+func qualSP214SelectedFactoryCodeFile() string {
+	f := runtime.FuncForPC(reflect.ValueOf(nativeConfigs.CreateChainSimulatorConfigs).Pointer())
+	if f == nil {
+		return ""
+	}
+	file, _ := f.FileLine(0)
+	return file
+}
+
+// The gate has already authenticated the selected module's bytes against the
+// clean pinned Git checkout. Bind the linked factory to that exact selection,
+// not to the checkout used separately for independently pinned config inputs.
+func qualSP214CheckSelectedFactorySource(in qualSP214CaseInputs, codeFile string) error {
+	selected, ok := in.modules[qualSP214NodeModule]
+	if !ok || !filepath.IsAbs(selected.effective().Dir) {
+		return fmt.Errorf("selected native factory module directory unavailable")
+	}
+	root := selected.effective().Dir
+	if in.simWork == "off" {
+		if selected.Replace == nil || selected.effective().Version == "" {
+			return fmt.Errorf("selected native factory must use versioned module")
+		}
+	} else if root != in.node || selected.effective().Version != "" {
+		return fmt.Errorf("selected native factory differs from admitted local source")
+	}
+	expected := filepath.Join(root, "node", "chainSimulator", "configs", "configs.go")
+	if codeFile != expected {
+		return fmt.Errorf("actual native factory differs from selected module: %s != %s", codeFile, expected)
+	}
+	return nil
+}
 
 // Opt-in source-bound smoke: native config assembly only, without a node,
 // service, transaction, finality or restart claim. The caller pins this input.
@@ -24,11 +56,9 @@ func TestQualSP214SelectedNodeRuntimeConfiguration(t *testing.T) {
 	expected := qualSP214LoadPublicExpectedOracle(t)
 	require.NotNil(t, expected.SelectedNodeConfig)
 	qualSP214RequirePublicConfigExpected(t, *expected.SelectedNodeConfig)
+	codeFile := qualSP214SelectedFactoryCodeFile()
+	require.NoError(t, qualSP214CheckSelectedFactorySource(inputs, codeFile))
 	source := inputs.node
-	source, err := filepath.Abs(source)
-	require.NoError(t, err)
-	codeFile, _ := runtime.FuncForPC(reflect.ValueOf(nativeConfigs.CreateChainSimulatorConfigs).Pointer()).FileLine(0)
-	require.True(t, strings.HasPrefix(codeFile, source+string(filepath.Separator)), "actual native factory: %s", codeFile)
 	copied := filepath.Join(t.TempDir(), "configs")
 	require.NoError(t, qualSP214CopyNodeConfigs(inputs, copied))
 	original, err := common.LoadMainConfig(filepath.Join(source, "cmd", "node", "config", "config.toml"))

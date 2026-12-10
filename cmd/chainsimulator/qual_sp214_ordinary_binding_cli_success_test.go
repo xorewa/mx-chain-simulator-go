@@ -137,7 +137,9 @@ func TestQualSP214OrdinaryBindingCommandsReadLocalSpecimen(t *testing.T) {
 		{"qualification-config-binding", "cannot bind pinned qualification configuration trees"},
 		{"qualification-native-ordinary-inputs", "cannot load pinned ordinary native source inputs"},
 	} {
-		require.ErrorContains(t, run(entry.name, "unavailable"), entry.message)
+		var refusal error
+		require.NotPanics(t, func() { refusal = run(entry.name, "unavailable") })
+		require.ErrorContains(t, refusal, entry.message)
 		require.Empty(t, buffer.String())
 	}
 	scratch, err := os.ReadDir(os.Getenv("TMPDIR"))

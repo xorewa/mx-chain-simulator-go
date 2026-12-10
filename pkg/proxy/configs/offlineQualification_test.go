@@ -71,9 +71,26 @@ func TestQualificationConfigManifestAndTreeErrors(t *testing.T) {
 		require.Error(t, StageQualificationConfigs(info, body, digest(body), node, proxy, fresh))
 		require.NoDirExists(t, fresh)
 	}
-	require.Error(t, StageQualificationConfigs(nil, raw, digest(raw), node, proxy, fresh))
-	require.Error(t, StageQualificationConfigs(&debug.BuildInfo{Deps: []*debug.Module{nodeDep}}, raw, digest(raw), node, proxy, fresh))
-	require.Error(t, StageQualificationConfigs(info, raw, digest(raw), filepath.Join(t.TempDir(), "missing"), proxy, fresh))
+	for _, tc := range []struct {
+		name string
+		run  func() error
+	}{
+		{"missing build identity", func() error {
+			return StageQualificationConfigs(nil, raw, digest(raw), node, proxy, fresh)
+		}},
+		{"missing compiled proxy module", func() error {
+			return StageQualificationConfigs(&debug.BuildInfo{Deps: []*debug.Module{nodeDep}}, raw, digest(raw), node, proxy, fresh)
+		}},
+		{"missing input tree", func() error {
+			return StageQualificationConfigs(info, raw, digest(raw), filepath.Join(t.TempDir(), "missing"), proxy, fresh)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var refusal error
+			require.NotPanics(t, func() { refusal = tc.run() })
+			require.Error(t, refusal)
+		})
+	}
 	require.Error(t, StageQualificationConfigs(info, raw, digest(raw), node, proxy, filepath.Join(node, "fresh")))
 	require.NoDirExists(t, filepath.Join(node, "fresh"))
 	require.NoDirExists(t, fresh)
@@ -86,6 +103,8 @@ func TestQualificationConfigManifestAndTreeErrors(t *testing.T) {
 	empty := t.TempDir()
 	_, err = readPinnedQualificationTree(empty, nodeHash)
 	require.Error(t, err)
-	_, err = readPinnedQualificationTree(filepath.Join(t.TempDir(), "missing"), nodeHash)
+	require.NotPanics(t, func() {
+		_, err = readPinnedQualificationTree(filepath.Join(t.TempDir(), "missing"), nodeHash)
+	})
 	require.Error(t, err)
 }

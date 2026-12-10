@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	nativeConfigs "github.com/multiversx/mx-chain-go/node/chainSimulator/configs"
 	simulatorConfig "github.com/multiversx/mx-chain-simulator-go/config"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/mod/module"
 )
 
 func qualSP214RunCLICommand(t *testing.T, timeout time.Duration, dir string, env []string, name string, args ...string) {
@@ -53,6 +55,82 @@ func TestQualSP214CompiledCLIIdentity(t *testing.T) {
 	require.NoError(t, proxy.admitCompiled(info))
 }
 
+// A child-only Git gate: allow exactly the versioned Node acquisition's
+// clone and checkout, from the authenticated local source. No general Git
+// passthrough, remote transport, or change to the production fetcher.
+func qualSP214OfflineNodeGit(t *testing.T, inputs qualSP214CaseInputs, env []string) ([]string, string) {
+	t.Helper()
+	require.NoError(t, qualSP214CheckCommit(inputs.node, inputs.pin, true))
+	selected := inputs.modules[qualSP214NodeModule].effective()
+	revision, err := module.PseudoVersionRev(selected.Version)
+	require.NoError(t, err)
+	require.Len(t, revision, 12)
+	require.True(t, strings.HasPrefix(inputs.pin, revision))
+	require.Equal(t, "github.com/xorewa/mx-chain-go", selected.Path)
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+	require.True(t, filepath.IsAbs(git))
+	tree, err := qualSP214Git(inputs.node, "rev-parse", inputs.pin+"^{tree}")
+	require.NoError(t, err)
+	gate, scratch := t.TempDir(), t.TempDir()
+	marker := filepath.Join(gate, "cloned")
+	checked := filepath.Join(gate, "checked")
+	wrapper := `#!/bin/sh
+set -eu
+deny() { echo "SP214 offline Git: refused" >&2; exit 79; }
+if [ "$#" -eq 3 ] && [ "$1" = clone ] && [ "$2" = "$SP214_FETCH_URL" ]; then
+    [ ! -e "$SP214_FETCH_CLONED" ] || deny
+    case "$3" in "$SP214_FETCH_TMP"/mx-chain-configs-*) ;; *) deny;; esac
+    [ "$(dirname "$3")" = "$SP214_FETCH_TMP" ] && [ -d "$3" ] && [ ! -L "$3" ] || deny
+    "$SP214_FETCH_GIT" -c protocol.allow=never -c protocol.file.allow=always clone --shared --no-checkout "$SP214_FETCH_SOURCE" "$3"
+    printf '%s\n' "$3" > "$SP214_FETCH_CLONED"
+elif [ "$#" -eq 2 ] && [ "$1" = checkout ] && [ "$2" = "$SP214_FETCH_REVISION" ]; then
+    [ -f "$SP214_FETCH_CLONED" ] && [ ! -e "$SP214_FETCH_CHECKED" ] || deny
+    [ "$(pwd -P)" = "$(cat "$SP214_FETCH_CLONED")" ] || deny
+    "$SP214_FETCH_GIT" -c protocol.allow=never checkout --detach "$SP214_FETCH_PIN"
+    [ "$("$SP214_FETCH_GIT" -c protocol.allow=never rev-parse HEAD)" = "$SP214_FETCH_PIN" ] || deny
+    [ "$("$SP214_FETCH_GIT" -c protocol.allow=never rev-parse HEAD^{tree})" = "$SP214_FETCH_TREE" ] || deny
+    [ -z "$("$SP214_FETCH_GIT" -c protocol.allow=never status --porcelain --untracked-files=all)" ] || deny
+    printf '%s\n' "$SP214_FETCH_PIN" > "$SP214_FETCH_CHECKED"
+else
+    deny
+fi
+`
+	require.NoError(t, os.WriteFile(filepath.Join(gate, "git"), []byte(wrapper), 0700))
+	override := map[string]string{
+		"PATH":   gate + string(os.PathListSeparator) + "/usr/bin:/bin",
+		"TMPDIR": scratch, "GIT_ALLOW_PROTOCOL": "file", "GIT_NO_LAZY_FETCH": "1",
+		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_COUNT": "0",
+		"SP214_FETCH_URL": "https://" + selected.Path, "SP214_FETCH_GIT": git,
+		"SP214_FETCH_SOURCE": inputs.node, "SP214_FETCH_PIN": inputs.pin, "SP214_FETCH_TREE": strings.TrimSpace(string(tree)),
+		"SP214_FETCH_REVISION": revision, "SP214_FETCH_TMP": scratch,
+		"SP214_FETCH_CLONED": marker, "SP214_FETCH_CHECKED": checked,
+	}
+	child := make([]string, 0, len(env)+len(override))
+	for _, item := range env {
+		key, _, _ := strings.Cut(item, "=")
+		if _, replaced := override[key]; !replaced && !strings.HasPrefix(key, "GIT_") {
+			child = append(child, item)
+		}
+	}
+	for key, value := range override {
+		child = append(child, key+"="+value)
+	}
+	// Prove both guards refuse unrelated commands without invoking Git.
+	for _, args := range [][]string{{"status"}, {"clone", "https://example.invalid/unselected", filepath.Join(scratch, "mx-chain-configs-refused")}, {"checkout", revision}} {
+		cmd := exec.Command(filepath.Join(gate, "git"), args...)
+		cmd.Env = child
+		out, err := cmd.CombinedOutput()
+		var e *exec.ExitError
+		require.ErrorAs(t, err, &e)
+		require.Equal(t, 79, e.ExitCode())
+		require.Contains(t, string(out), "SP214 offline Git: refused")
+	}
+	require.NoFileExists(t, marker)
+	require.NoFileExists(t, checked)
+	return child, checked
+}
+
 // Execute only the existing fetch-and-exit CLI branch.
 func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 	require.NoError(t, qualSP214CheckCaseOracle())
@@ -84,7 +162,18 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 			env[i] = "PATH=" + noGit
 		}
 	}
-	qualSP214RunCLICommand(t, 10*time.Second, root, env, binary, "--config", cfgPath, "--node-override-config", overridePath, "--node-configs", target, "--proxy-configs", proxy, "--fetch-configs-and-close")
+	acquisitionEnv := env
+	var checked string
+	if inputs.simWork == "off" {
+		acquisitionEnv, checked = qualSP214OfflineNodeGit(t, inputs, os.Environ())
+	}
+	qualSP214RunCLICommand(t, 75*time.Second, root, acquisitionEnv, binary, "--config", cfgPath, "--node-override-config", overridePath, "--node-configs", target, "--proxy-configs", proxy, "--fetch-configs-and-close")
+	if checked != "" {
+		body, err := os.ReadFile(checked)
+		require.NoError(t, err)
+		require.Equal(t, inputs.pin+"\n", string(body))
+		t.Log("versioned Node clone and checkout confirmed at exact admitted commit; unrelated Git commands refused")
+	}
 	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, target))
 	require.NoError(t, proxySource.admitConfigs(proxy))
 	qualSP214AssertPublicAcquisitionExpected(t, expected.CompiledCLIConfig.Acquisition, target, proxy, cfgPath, overridePath)
@@ -100,7 +189,10 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 			args = append(args, "--skip-configs-download")
 		}
 		qualSP214RunCLICommand(t, 10*time.Second, root, env, binary, args...)
-		require.Error(t, qualSP214AdmitNodeConfigs(inputs, bad), "existing/skipped configuration must not enter a native case")
+		before, err := os.ReadFile(filepath.Join(bad, "config.toml"))
+		require.NoError(t, err)
+		require.Equal(t, []byte("synthetic substituted existing configuration"), before)
+		qualSP214AssertConfigBodyRefusal(t, inputs, bad, before)
 	}
 
 	count := 0
@@ -152,4 +244,39 @@ func TestQualSP214CompiledCLIConfigurationBinding(t *testing.T) {
 	require.NotEmpty(t, output.GasScheduleFilename)
 	qualSP214AssertPublicConfigExpected(t, expected.CompiledCLIConfig.InProcess, output.Configs.GeneralConfig,
 		output.Configs.ConfigurationPathsHolder.GasScheduleDirectoryName, output.GasScheduleFilename)
+}
+
+// The precise refusal and immutable input assertions are shared with the
+// source-only test, which does not launch the compiled simulator.
+func qualSP214AssertConfigBodyRefusal(t *testing.T, inputs qualSP214CaseInputs, target string, before []byte) {
+	t.Helper()
+	require.EqualError(t, qualSP214AdmitNodeConfigs(inputs, target), "config differs from pinned compiled source: config.toml", "existing/skipped configuration must not enter a native case")
+	after, err := os.ReadFile(filepath.Join(target, "config.toml"))
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+func TestQualR24SP214ConfigurationBodyRefusal(t *testing.T) {
+	root := t.TempDir()
+	_, err := qualSP214Git(root, "init", "--quiet")
+	require.NoError(t, err)
+	dir := filepath.Join(root, "cmd", "node", "config")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	control := []byte("label = \"ordinary synthetic fixture\"\n")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.toml"), control, 0600))
+	_, err = qualSP214Git(root, "add", "cmd/node/config/config.toml")
+	require.NoError(t, err)
+	tree, err := qualSP214Git(root, "write-tree")
+	require.NoError(t, err)
+	inputs := qualSP214CaseInputs{node: root, pin: string(bytes.TrimSpace(tree))}
+	target := t.TempDir()
+	path := filepath.Join(target, "config.toml")
+	require.NoError(t, os.WriteFile(path, control, 0600))
+	require.NoError(t, qualSP214AdmitNodeConfigs(inputs, target))
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, control, got)
+	bad := []byte("synthetic substituted existing configuration")
+	require.NoError(t, os.WriteFile(path, bad, 0600))
+	qualSP214AssertConfigBodyRefusal(t, inputs, target, bad)
 }

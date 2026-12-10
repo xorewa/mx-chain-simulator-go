@@ -32,6 +32,11 @@ func TestQualSP214SharedDependencyGraph(t *testing.T) {
 			continue
 		}
 		shared++
+		// The standalone Node main module and versioned replacement are
+		// proved equivalent by checkNativeSelection below.
+		if path == qualSP214NodeModule && inputs.simWork == "off" {
+			continue
+		}
 		if actual.effectiveIdentity() != want.effectiveIdentity() {
 			t.Errorf("shared dependency %s: simulator=%s node=%s", path, actual.effectiveIdentity(), want.effectiveIdentity())
 		}
@@ -39,7 +44,7 @@ func TestQualSP214SharedDependencyGraph(t *testing.T) {
 	if shared == 0 {
 		t.Fatal("no shared graph was compared")
 	}
-	if err = qualSP214CheckNativeSelection(inputs.node, os.Getenv("SP214_COMMON_COMMIT"), simulator, node); err != nil {
+	if err = inputs.checkNativeSelection(simulator, node); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range qualSP214NativeModules {
